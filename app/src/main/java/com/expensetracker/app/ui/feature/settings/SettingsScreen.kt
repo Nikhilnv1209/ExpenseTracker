@@ -65,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -208,6 +209,8 @@ fun SettingsScreen(
                     color = c.textPrimary,
                     modifier = Modifier.weight(1f),
                 )
+                LocalVaultPill()
+                Spacer(Modifier.width(10.dp))
                 Box(
                     modifier = Modifier
                         .size(36.dp)
@@ -244,45 +247,6 @@ fun SettingsScreen(
                     .padding(bottom = 110.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                // Title + status pill
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp),
-                        color = c.textPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(c.card.copy(alpha = 0.9f))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF8FA882)),
-                        )
-                        Spacer(Modifier.width(7.dp))
-                        Text(
-                            text = "LOCAL VAULT",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                letterSpacing = 0.6.sp,
-                            ),
-                            color = c.textSecondary,
-                        )
-                    }
-                }
-
                 // Appearance
                 SettingsSection("Appearance") {
                     SettingsRow(
@@ -468,6 +432,35 @@ fun SettingsScreen(
 /* ------------------------------- list pieces ------------------------------ */
 
 @Composable
+private fun LocalVaultPill() {
+    val c = AppTheme.colors
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(c.card.copy(alpha = 0.9f))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF8FA882)),
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = "LOCAL VAULT",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.6.sp,
+            ),
+            color = c.textSecondary,
+        )
+    }
+}
+
+@Composable
 private fun SettingsSection(title: String, content: @Composable () -> Unit) {
     val c = AppTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -485,7 +478,18 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(28.dp))
-                .background(c.card.copy(alpha = 0.9f)),
+                .background(c.card.copy(alpha = 0.9f))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            c.gold.copy(alpha = 0.05f),
+                            Color.Transparent,
+                            c.secondary.copy(alpha = 0.03f),
+                        ),
+                        start = Offset.Zero,
+                        end = Offset.Infinite,
+                    ),
+                ),
         ) {
             content()
         }
