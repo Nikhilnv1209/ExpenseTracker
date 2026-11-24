@@ -45,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.expensetracker.app.domain.model.Category
 import com.expensetracker.app.domain.model.Transaction
+import com.expensetracker.app.ui.components.GlassSurface
 import com.expensetracker.app.ui.components.WarmBackdrop
 import com.expensetracker.app.ui.feature.home.Currency
 import com.expensetracker.app.ui.feature.home.FilterPeriod
@@ -141,13 +141,26 @@ fun TransactionListScreen(
                     color = c.textPrimary,
                 )
                 Spacer(Modifier.weight(1f))
+                Text(
+                    text = "LIVE LEDGER",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.3.sp,
+                    ),
+                    color = c.goldSoft,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(c.gold.copy(alpha = 0.10f))
+                        .border(1.dp, c.gold.copy(alpha = 0.20f), CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+                Spacer(Modifier.width(10.dp))
                 Box(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(listOf(Color(0xFF241F1C), Color(0xFF342D26)))
-                        )
+                        .background(Color(0xFF241F1C))
                         .border(1.dp, c.gold.copy(alpha = 0.25f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -160,8 +173,6 @@ fun TransactionListScreen(
                 }
             }
 
-            val grouped = uiState.transactions.groupBy { it.date.withDayOfMonth(1) }
-            val listState = rememberLazyListState()
             val pills = buildList {
                 add(ActivityPill.All)
                 add(ActivityPill.Expenses)
@@ -173,71 +184,51 @@ fun TransactionListScreen(
                 add(ActivityPill.Uncategorized)
             }
 
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SearchPill(
+                    query = query,
+                    onQueryChange = { query = it },
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                ) {
+                    items(pills) { item ->
+                        FilterPill(
+                            label = when (item) {
+                                ActivityPill.All -> "All"
+                                ActivityPill.Expenses -> "Expenses"
+                                ActivityPill.Income -> "Income"
+                                is ActivityPill.Bank -> item.name.substringBefore(' ')
+                                ActivityPill.Uncategorized -> "Uncategorized"
+                            },
+                            selected = pill == item,
+                            onClick = { pill = if (pill == item) ActivityPill.All else item },
+                        )
+                    }
+                }
+            }
+
+            val grouped = uiState.transactions.groupBy { it.date.withDayOfMonth(1) }
+            val listState = rememberLazyListState()
+
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(
                     start = 20.dp,
                     end = 20.dp,
-                    top = 8.dp,
+                    top = 2.dp,
                     bottom = 110.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                item {
-                    // Title row
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "Activity",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
-                            color = c.textPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "LIVE LEDGER",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.3.sp,
-                            ),
-                            color = c.goldSoft,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(c.gold.copy(alpha = 0.10f))
-                                .border(1.dp, c.gold.copy(alpha = 0.20f), CircleShape)
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-
-                item {
-                    SearchPill(
-                        query = query,
-                        onQueryChange = { query = it },
-                    )
-                }
-
-                item {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(vertical = 2.dp),
-                    ) {
-                        items(pills) { item ->
-                            FilterPill(
-                                label = when (item) {
-                                    ActivityPill.All -> "All"
-                                    ActivityPill.Expenses -> "Expenses"
-                                    ActivityPill.Income -> "Income"
-                                    is ActivityPill.Bank -> item.name.substringBefore(' ')
-                                    ActivityPill.Uncategorized -> "Uncategorized"
-                                },
-                                selected = pill == item,
-                                onClick = { pill = if (pill == item) ActivityPill.All else item },
-                            )
-                        }
-                    }
-                }
-
                 if (uiState.isLoading && uiState.transactions.isEmpty()) {
                     item {
                         Box(
@@ -375,7 +366,7 @@ private fun MonthHeader(month: String, total: Double, currency: Currency) {
             .fillMaxWidth()
             .padding(top = 6.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(c.card.copy(alpha = 0.85f))
+            .background(c.card)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -424,21 +415,19 @@ private fun ActivityRow(
         append(" · ").append(transaction.category.displayName)
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(
-                Brush.verticalGradient(listOf(Color(0xFF181512), Color(0xFF13100E)))
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    GlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        fillAlpha = 0.85f,
+        borderAlpha = 0f,
+        onClick = onClick,
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         Box(
             modifier = Modifier
                 .size(44.dp)
@@ -490,6 +479,7 @@ private fun ActivityRow(
             },
             maxLines = 1,
         )
+        }
     }
 }
 
