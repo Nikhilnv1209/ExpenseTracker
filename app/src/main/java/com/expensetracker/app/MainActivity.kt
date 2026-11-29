@@ -35,6 +35,7 @@ import com.expensetracker.app.ui.feature.categoryrules.CategoryRulesScreen
 import com.expensetracker.app.ui.feature.detail.TransactionDetailScreen
 import com.expensetracker.app.ui.feature.excluded.ExcludedTransactionsScreen
 import com.expensetracker.app.ui.feature.home.HomeScreen
+import com.expensetracker.app.ui.feature.profile.ProfileScreen
 import com.expensetracker.app.ui.feature.home.currencies
 import com.expensetracker.app.ui.feature.ignored.IgnoredSendersScreen
 import com.expensetracker.app.ui.feature.settings.SettingsScreen
@@ -109,20 +110,20 @@ class MainActivity : ComponentActivity() {
                         composable("home") {
                             HomeScreen(
                                 onSeeAll = { navController.navigate("transactions") },
-                                onOpenSettings = { navController.navigate("settings") },
-                                onViewExcluded = { navController.navigate("excluded") },
-                                onManageAliases = { navController.navigate("aliases") },
-                                onIgnoredSenders = { navController.navigate("ignored") },
-                                onCategoryRules = { navController.navigate("category_rules") },
-                                onReminders = { navController.navigate("reminders") },
-                                onOpenAgent = { navController.navigate("agent") },
+                                onOpenProfile = { navController.navigate("profile") },
                                 selectedCurrency = selectedCurrency,
-                                onSelectCurrency = { selectedCurrency = it },
                                 pendingTransactionId = pendingId,
                                 onTransactionHandled = { pendingTransactionId.value = null },
                                 onOpenTransaction = { id ->
                                     navController.navigate("transaction_detail/$id")
                                 },
+                            )
+                        }
+                        composable("profile") {
+                            ProfileScreen(
+                                onBack = { navController.popBackStack() },
+                                onOpenSettings = { navController.navigate("settings") },
+                                onManageAccounts = { navController.navigate("accounts") },
                             )
                         }
                         composable("settings") {

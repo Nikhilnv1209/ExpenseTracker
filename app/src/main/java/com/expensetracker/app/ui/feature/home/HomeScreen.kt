@@ -28,10 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DirectionsCar
-import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.LocalDining
@@ -39,7 +37,7 @@ import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Receipt
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -131,15 +129,8 @@ private val rowDate = DateTimeFormatter.ofPattern("d MMM")
 @Composable
 fun HomeScreen(
     onSeeAll: () -> Unit = {},
-    onOpenSettings: () -> Unit = {},
-    onViewExcluded: () -> Unit = {},
-    onManageAliases: () -> Unit = {},
-    onIgnoredSenders: () -> Unit = {},
-    onCategoryRules: () -> Unit = {},
-    onOpenAgent: () -> Unit = {},
-    onReminders: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     selectedCurrency: Currency = currencies[1],
-    onSelectCurrency: (Currency) -> Unit = {},
     pendingTransactionId: Long? = null,
     onTransactionHandled: () -> Unit = {},
     onOpenTransaction: (Long) -> Unit = {},
@@ -156,7 +147,6 @@ fun HomeScreen(
         true
     }
 
-    var showFilter by remember { mutableStateOf(false) }
     var showAddTransaction by remember { mutableStateOf(false) }
     var addTransactionIsIncome by remember { mutableStateOf(false) }
     var addTransactionContent by remember { mutableStateOf(false) }
@@ -174,16 +164,14 @@ fun HomeScreen(
         onTransactionHandled()
     }
 
-    val isSheetOpen = showFilter || showAddTransaction
+    val isSheetOpen = showAddTransaction
     BackHandler(enabled = isSheetOpen) {
-        showFilter = false
         showAddTransaction = false
     }
 
     LiquidGlassLayout(
         isSheetOpen = isSheetOpen,
         onDismiss = {
-            showFilter = false
             showAddTransaction = false
         },
         mainContent = {
@@ -208,15 +196,7 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
                         item {
-                            HomeTopBar(
-                                hasActiveFilter = uiState.filter != TransactionFilter(),
-                                onFilterClick = {
-                                    showFilter = true
-                                    viewModel.loadBankSuggestions()
-                                },
-                                onSettingsClick = onOpenSettings,
-                                onAgentClick = onOpenAgent,
-                            )
+                            HomeTopBar(onProfileClick = onOpenProfile)
                         }
                         item { GreetingBlock(uiState = uiState, currency = selectedCurrency) }
                         item {
@@ -296,21 +276,6 @@ fun HomeScreen(
             }
         },
     ) {
-        if (showFilter) {
-            FilterSheet(
-                filter = uiState.filter,
-                bankSuggestions = uiState.bankSuggestions,
-                onApply = { filter ->
-                    showFilter = false
-                    viewModel.setFilter(filter)
-                },
-                onReset = {
-                    showFilter = false
-                    viewModel.resetFilter()
-                },
-            )
-        }
-
         if (addTransactionContent) {
             AddTransactionSheet(
                 isIncome = addTransactionIsIncome,
@@ -329,12 +294,7 @@ fun HomeScreen(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun HomeTopBar(
-    hasActiveFilter: Boolean,
-    onFilterClick: () -> Unit,
-    onSettingsClick: () -> Unit,
-    onAgentClick: () -> Unit,
-) {
+private fun HomeTopBar(onProfileClick: () -> Unit) {
     val c = AppTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -344,40 +304,19 @@ private fun HomeTopBar(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(color = c.gold, size = 6.dp)
             Spacer(Modifier.width(8.dp))
-            Text(
-                text = "Home",
-                style = MaterialTheme.typography.titleLarge,
-                color = c.textPrimary,
-            )
+            Text("Home", style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CircleAction(Icons.Rounded.AutoAwesome, onAgentClick, c.gold)
-            CircleAction(
-                Icons.Rounded.FilterList,
-                onFilterClick,
-                if (hasActiveFilter) c.gold else c.textMuted,
-            )
-            CircleAction(Icons.Rounded.Settings, onSettingsClick, c.textMuted)
+        Box(
+            modifier = Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onProfileClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier.size(32.dp).clip(CircleShape).background(c.cardRaised.copy(alpha = 0.6f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Person, contentDescription = "Profile", tint = c.gold, modifier = Modifier.size(18.dp))
+            }
         }
-    }
-}
-
-@Composable
-private fun CircleAction(icon: ImageVector, onClick: () -> Unit, tint: Color) {
-    val c = AppTheme.colors
-    Box(
-        modifier = Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(c.cardRaised.copy(alpha = 0.6f))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
     }
 }
 
