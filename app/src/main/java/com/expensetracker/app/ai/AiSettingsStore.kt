@@ -74,6 +74,28 @@ class AiSettingsStore(context: Context) {
         get() = prefs.getString(KEY_MODEL, "gpt-4o-mini") ?: "gpt-4o-mini"
         set(value) = prefs.edit().putString(KEY_MODEL, value).apply()
 
+    var reasoningEffort: String
+        get() = prefs.getString(KEY_REASONING_EFFORT, REASONING_EFFORT_AUTO) ?: REASONING_EFFORT_AUTO
+        set(value) = prefs.edit().putString(KEY_REASONING_EFFORT, value).apply()
+
+    /**
+     * Thinking budget is a per-chat choice, and different models accept different
+     * levels, so it is remembered against the model id instead of globally.
+     */
+    fun reasoningEffortFor(modelId: String): String {
+        val key = modelKey(modelId)
+        return prefs.getString(key, reasoningEffort) ?: reasoningEffort
+    }
+
+    fun setReasoningEffortFor(modelId: String, effort: String) {
+        prefs.edit()
+            .putString(modelKey(modelId), effort)
+            .putString(KEY_REASONING_EFFORT, effort)
+            .apply()
+    }
+
+    private fun modelKey(modelId: String) = "$KEY_REASONING_EFFORT::$modelId"
+
     var apiKey: String
         get() = prefs.getString(KEY_API_KEY, "") ?: ""
         set(value) = prefs.edit().putString(KEY_API_KEY, value).apply()
@@ -96,6 +118,8 @@ class AiSettingsStore(context: Context) {
         const val KEY_PROVIDER = "provider"
         const val KEY_BASE_URL = "base_url"
         const val KEY_MODEL = "model"
+        const val KEY_REASONING_EFFORT = "reasoning_effort"
         const val KEY_API_KEY = "api_key"
+        const val REASONING_EFFORT_AUTO = "auto"
     }
 }

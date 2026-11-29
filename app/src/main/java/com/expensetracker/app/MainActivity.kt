@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
                     val navController = rememberNavController()
                     var selectedCurrency by remember { mutableStateOf(currencies[1]) }
                     var settingsSheetOpen by remember { mutableStateOf(false) }
+                    var agentSheetOpen by remember { mutableStateOf(false) }
                     var aiSettingsVersion by remember { mutableStateOf(0) }
                     val pendingId = pendingTransactionId.value
                     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -173,12 +174,16 @@ class MainActivity : ComponentActivity() {
                                 onBack = { navController.popBackStack() },
                                 onOpenSettings = { navController.navigate("agent_settings") },
                                 settingsVersion = aiSettingsVersion,
+                                onSheetOpenChange = { agentSheetOpen = it },
                             )
                         }
                         composable("agent_settings") {
                             AiAgentSettingsScreen(
                                 onBack = { navController.popBackStack() },
-                                onSaved = { aiSettingsVersion++ },
+                                onSaved = {
+                                    aiSettingsVersion++
+                                    navController.popBackStack("agent", inclusive = false)
+                                },
                             )
                         }
                         composable("transaction_detail/{id}") { entry ->
@@ -192,7 +197,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val tabRoutes = setOf("home", "transactions", "agent", "settings")
-                    if (currentRoute in tabRoutes && !settingsSheetOpen) {
+                    if (currentRoute in tabRoutes && !settingsSheetOpen && !agentSheetOpen) {
                         AppBottomBar(
                             currentRoute = currentRoute,
                             onNavigate = { route ->

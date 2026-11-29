@@ -1,27 +1,48 @@
 package com.expensetracker.app.ui.feature.agent
 
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -33,55 +54,76 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import kotlin.math.roundToInt
+import androidx.compose.ui.platform.LocalDensity
 import com.expensetracker.app.ai.AiSettingsStore
+import com.expensetracker.app.ai.AiClient
 import com.expensetracker.app.ai.AgentMessageRole
 import com.expensetracker.app.ai.AgentViewModel
 import com.expensetracker.app.ui.components.GlassCard
+import com.expensetracker.app.ui.components.rememberSheetProgress
 import com.expensetracker.app.ui.components.MarkdownBlock
 import com.expensetracker.app.ui.components.MarkdownTable
 import com.expensetracker.app.ui.components.splitMarkdownByTables
@@ -94,11 +136,20 @@ fun AgentChatScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     settingsVersion: Int,
+    onSheetOpenChange: (Boolean) -> Unit = {},
     viewModel: AgentViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val settingsStore = remember { AiSettingsStore(context) }
     val isEnabled = remember(settingsVersion) { settingsStore.isConfigured() }
+    var selectedModel by remember(settingsVersion) { mutableStateOf(settingsStore.model) }
+    var reasoningEffort by remember(settingsVersion) {
+        mutableStateOf(settingsStore.reasoningEffortFor(settingsStore.model))
+    }
+    var showThinkingSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(showThinkingSheet) { onSheetOpenChange(showThinkingSheet) }
+
+    val aiClient = remember { AiClient() }
     val colors = AppTheme.colors
 
     val messages by viewModel.messages.collectAsState()
@@ -108,8 +159,44 @@ fun AgentChatScreen(
     var input by remember { mutableStateOf("") }
     var showSessions by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var availableModels by remember(settingsVersion) { mutableStateOf(emptyList<String>()) }
+    var effortsByModel by remember(settingsVersion) {
+        mutableStateOf<Map<String, List<String>?>>(emptyMap())
+    }
+    var loadingModels by remember(settingsVersion) { mutableStateOf(false) }
+    var modelMenuExpanded by remember(settingsVersion) { mutableStateOf(false) }
+    var modelLoadError by remember(settingsVersion) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+
+    // The sheet carries the model picker, so fetch the list when it opens.
+    LaunchedEffect(showThinkingSheet) {
+        if (showThinkingSheet && availableModels.isEmpty() && !loadingModels) {
+            loadingModels = true
+            modelLoadError = null
+            val result = aiClient.fetchModels(settingsStore.baseUrl, settingsStore.apiKey)
+            availableModels = result.models
+            effortsByModel = result.effortsByModel
+            modelLoadError = result.error
+            loadingModels = false
+        }
+    }
+
+    // Reasoning levels come from the provider. Null means it did not say, so we
+    // keep the familiar ladder; an empty list hides the control entirely.
+    val effortLevels = remember(effortsByModel, selectedModel) {
+        when (val advertised = effortsByModel[selectedModel]) {
+            null -> listOf("auto", "low", "medium", "high")
+            else -> listOf("auto") + advertised
+        }
+    }
+    LaunchedEffect(effortLevels) {
+        if (reasoningEffort !in effortLevels) {
+            val fallback = effortLevels.firstOrNull() ?: "auto"
+            reasoningEffort = fallback
+            settingsStore.setReasoningEffortFor(settingsStore.model, fallback)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -164,64 +251,128 @@ fun AgentChatScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .imePadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .padding(bottom = 70.dp),
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(bottom = 64.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 220.dp)
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(colors.cardRaised.copy(alpha = 0.94f))
+                        .border(1.dp, colors.gold.copy(alpha = 0.16f), RoundedCornerShape(26.dp))
+                        .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedTextField(
+                    BasicTextField(
                         value = input,
                         onValueChange = { input = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text("Ask about your finances...", color = colors.textMuted) },
-                        enabled = isEnabled,
-                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 42.dp, max = 104.dp),
+                        textStyle = TextStyle(
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            lineHeight = 21.sp,
+                        ),
+                        cursorBrush = SolidColor(colors.gold),
+                        enabled = isEnabled && !isLoading,
+                        maxLines = 4,
                         keyboardOptions = KeyboardOptions.Default.copy(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(
                             onSend = {
-                                if (input.isNotBlank()) {
+                                if (isEnabled && !isLoading && input.isNotBlank()) {
                                     viewModel.sendMessage(input)
                                     input = ""
                                     scope.launch { listState.animateScrollToItem(messages.size) }
                                 }
                             },
                         ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = colors.gold.copy(alpha = 0.55f),
-                            unfocusedBorderColor = colors.gold.copy(alpha = 0.18f),
-                            cursorColor = colors.gold,
-                            focusedTextColor = colors.textPrimary,
-                            unfocusedTextColor = colors.textPrimary,
-                        ),
-                        shape = RoundedCornerShape(24.dp),
-                        textStyle = TextStyle.Default.copy(fontSize = 15.sp),
+                        decorationBox = { innerTextField ->
+                            Box {
+                                if (input.isBlank()) {
+                                    Text(
+                                        "Ask about your finances...",
+                                        color = colors.textMuted,
+                                        fontSize = 15.sp,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .background(Brush.linearGradient(listOf(colors.gold, colors.gold.copy(alpha = 0.78f))), CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {
-                                    if (input.isNotBlank()) {
-                                        viewModel.sendMessage(input)
-                                        input = ""
-                                        scope.launch { listState.animateScrollToItem(messages.size) }
-                                    }
-                                },
-                            ),
-                        contentAlignment = Alignment.Center,
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = "↑",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.canvas,
-                        )
+                        Box {
+                            Row(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (reasoningEffort == "auto") colors.card.copy(alpha = 0.6f)
+                                        else colors.gold.copy(alpha = 0.14f)
+                                    )
+                                    .clickable(
+                                        enabled = isEnabled && !isLoading,
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) { showThinkingSheet = true },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Psychology,
+                                    contentDescription = "Thinking level",
+                                    tint = if (reasoningEffort == "auto") colors.textMuted else colors.gold,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+
+                        if (modelLoadError != null && availableModels.isEmpty() && !loadingModels) {
+                            Text(
+                                text = modelLoadError.orEmpty(),
+                                modifier = Modifier.weight(1f),
+                                color = colors.expense,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .alpha(if (isEnabled && !isLoading && input.isNotBlank()) 1f else 0.48f)
+                                .background(Brush.linearGradient(listOf(colors.gold, colors.gold.copy(alpha = 0.78f))), CircleShape)
+                                .clickable(
+                                    enabled = isEnabled && !isLoading && input.isNotBlank(),
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {
+                                        if (input.isNotBlank()) {
+                                            viewModel.sendMessage(input)
+                                            input = ""
+                                            scope.launch { listState.animateScrollToItem(messages.size) }
+                                        }
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "↑",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.canvas,
+                            )
+                        }
                     }
                 }
             }
@@ -334,6 +485,42 @@ fun AgentChatScreen(
         }
     }
 
+    if (showThinkingSheet) {
+        ThinkingSheet(
+            selected = reasoningEffort,
+            onSelect = { effort ->
+                if (effort != reasoningEffort) {
+                    reasoningEffort = effort
+                    settingsStore.setReasoningEffortFor(settingsStore.model, effort)
+                }
+            },
+            effortLevels = effortLevels,
+            models = availableModels,
+            loadingModels = loadingModels,
+            modelError = modelLoadError,
+            selectedModel = selectedModel,
+            onSelectModel = { modelId ->
+                selectedModel = modelId
+                settingsStore.model = modelId
+                reasoningEffort = settingsStore.reasoningEffortFor(modelId)
+            },
+            onRefreshModels = {
+                if (!loadingModels) {
+                    loadingModels = true
+                    modelLoadError = null
+                    scope.launch {
+                        val result = aiClient.fetchModels(settingsStore.baseUrl, settingsStore.apiKey)
+                        availableModels = result.models
+                        effortsByModel = result.effortsByModel
+                        modelLoadError = result.error
+                        loadingModels = false
+                    }
+                }
+            },
+            onDismiss = { showThinkingSheet = false },
+        )
+    }
+
     if (showSessions) {
         SessionsListSheet(
             sessions = sessions,
@@ -352,6 +539,387 @@ fun AgentChatScreen(
         )
     }
 
+}
+
+@Composable
+private fun ThinkingSheet(
+    selected: String,
+    onSelect: (String) -> Unit,
+    effortLevels: List<String>,
+    models: List<String>,
+    loadingModels: Boolean,
+    modelError: String?,
+    selectedModel: String,
+    onSelectModel: (String) -> Unit,
+    onRefreshModels: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = AppTheme.colors
+    val progress = rememberSheetProgress(visible = true)
+    val levels = effortLevels
+    val labels = effortLevels.map { level ->
+        level.replaceFirstChar { it.uppercase() }
+    }
+    var index by remember(levels) {
+        mutableStateOf(levels.indexOf(selected).coerceAtLeast(0))
+    }
+
+    BackHandler { onDismiss() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f * progress))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationY = (1f - progress) * 280.dp.toPx() }
+                .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(colors.cardRaised, colors.card)
+                    )
+                )
+                .drawWithCache {
+                    val bloom = Brush.radialGradient(
+                        colors = listOf(colors.gold.copy(alpha = 0.09f), Color.Transparent),
+                        center = Offset(size.width * 0.18f, 0f),
+                        radius = size.width * 0.8f,
+                    )
+                    onDrawBehind { drawRect(bloom) }
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {}
+                .navigationBarsPadding()
+                .padding(horizontal = 22.dp)
+                .padding(top = 10.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.Top,
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .size(width = 40.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(colors.textPrimary.copy(alpha = 0.18f)),
+            )
+
+            var modelMenuOpen by remember { mutableStateOf(false) }
+    // Never open straight into the model list, even if a stray tap lands while
+    // the sheet is sliding in.
+    LaunchedEffect(Unit) { modelMenuOpen = false }
+
+            Row(
+                modifier = Modifier.padding(top = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Chat settings",
+                    color = colors.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(colors.textPrimary.copy(alpha = 0.05f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+
+            // Model picker first: it decides which thinking levels are offered.
+            if (loadingModels && models.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.canvas.copy(alpha = 0.5f))
+                        .padding(horizontal = 13.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        color = colors.gold,
+                        strokeWidth = 1.6.dp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "Loading models…",
+                        color = colors.textMuted,
+                        fontSize = 12.5.sp,
+                    )
+                }
+            } else if (models.isEmpty()) {
+                Text(
+                    text = modelError ?: "No models available",
+                    color = if (modelError != null) colors.expense else colors.textMuted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                )
+            } else {
+                // Current model, centred and free of chrome. Tapping it swaps the
+                // thinking bar for the list of available models.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            if (!modelMenuOpen) {
+                                onRefreshModels()
+                                modelMenuOpen = true
+                            } else {
+                                modelMenuOpen = false
+                            }
+                        }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = selectedModel.substringAfterLast('/').ifBlank { selectedModel },
+                        color = colors.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            androidx.compose.animation.AnimatedContent(
+                targetState = modelMenuOpen,
+                transitionSpec = {
+                    (fadeIn(tween(180)) + expandVertically(tween(260), expandFrom = Alignment.Top)) togetherWith
+                        (fadeOut(tween(140)) + shrinkVertically(tween(240), shrinkTowards = Alignment.Top))
+                },
+                label = "modelOrEffort",
+            ) { picking ->
+                if (picking) {
+                    val listState = rememberLazyListState()
+                    LaunchedEffect(models, selectedModel) {
+                        val i = models.indexOf(selectedModel)
+                        if (i > 0) listState.scrollToItem(i)
+                    }
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp)
+                            .padding(top = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        items(models) { modelId ->
+                            val isSelected = modelId == selectedModel
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (isSelected) colors.gold.copy(alpha = 0.10f)
+                                        else Color.Transparent
+                                    )
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) {
+                                        onSelectModel(modelId)
+                                        modelMenuOpen = false
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = modelId,
+                                    color = if (isSelected) colors.goldSoft else colors.textSecondary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (isSelected) {
+                                    Icon(
+                                        Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = colors.gold,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if (levels.size > 1) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            // Effort name tracks the bar in real time.
+                            androidx.compose.animation.AnimatedContent(
+                                targetState = labels[index],
+                                transitionSpec = {
+                                    (fadeIn(tween(160)) + slideInVertically(tween(200)) { it / 3 }) togetherWith
+                                        (fadeOut(tween(110)) + slideOutVertically(tween(200)) { -it / 3 })
+                                },
+                                label = "effortName",
+                            ) { label ->
+                                Text(
+                                    text = label,
+                                    color = colors.goldSoft,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.3.sp,
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            EffortBar(
+                                labels = labels,
+                                index = index,
+                                onSelect = {
+                                    index = it
+                                    onSelect(levels[it])
+                                },
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "This model does not expose thinking levels.",
+                            color = colors.textFaint,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Thinking level as a filled capsule: the champagne volume grows to the
+ * selected stop while stop dots mark the levels that are still available.
+ */
+@Composable
+private fun EffortBar(
+    labels: List<String>,
+    index: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val colors = AppTheme.colors
+    val shape = CircleShape
+    val steps = labels.size
+    var widthPx by remember { mutableStateOf(1f) }
+    val haptics = LocalHapticFeedback.current
+    val currentIndex by rememberUpdatedState(index)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val fillTarget = (index + 1).toFloat() / steps
+    val fill by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = fillTarget,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 480f),
+        label = "effortFill",
+    )
+    val safeFill = fill.coerceIn(0f, 1f)
+
+    fun choose(x: Float) {
+        if (widthPx <= 0f) return
+        val next = ((x / widthPx) * steps).toInt().coerceIn(0, steps - 1)
+        if (next != currentIndex) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            currentOnSelect(next)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .clip(shape)
+            .background(colors.canvas.copy(alpha = 0.42f))
+            .padding(3.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { widthPx = it.width.toFloat() }
+                .clip(shape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(colors.canvas.copy(alpha = 0.85f), colors.card.copy(alpha = 0.8f))
+                    )
+                )
+                .pointerInput(steps) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        choose(down.position.x)
+                        down.consume()
+                        var pressed = true
+                        while (pressed) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull() ?: break
+                            pressed = change.pressed
+                            if (pressed) {
+                                choose(change.position.x)
+                                change.consume()
+                            }
+                        }
+                    }
+                },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(safeFill)
+                    .fillMaxHeight()
+                    .clip(shape)
+                    .background(Brush.horizontalGradient(listOf(colors.goldSoft, colors.gold)))
+                    .drawWithCache {
+                        val gloss = Brush.verticalGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.26f), Color.Transparent),
+                            startY = 0f,
+                            endY = size.height * 0.7f,
+                        )
+                        onDrawBehind { drawRect(gloss) }
+                    },
+            )
+
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val edge = size.width * safeFill
+                val radius = 2.dp.toPx()
+                for (i in 0 until steps) {
+                    val x = size.width * (i + 0.5f) / steps
+                    if (x > edge + radius * 2f) {
+                        drawCircle(
+                            color = colors.textMuted.copy(alpha = 0.35f),
+                            radius = radius,
+                            center = Offset(x, size.height / 2f),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

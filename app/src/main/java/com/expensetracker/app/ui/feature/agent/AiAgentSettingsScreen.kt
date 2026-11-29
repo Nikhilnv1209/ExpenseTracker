@@ -10,8 +10,6 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Hub
@@ -48,6 +47,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,20 +88,17 @@ private data class ProviderPreset(
     val id: String,
     val label: String,
     val baseUrl: String,
-    val model: String,
 )
 
 private val providerPresets = listOf(
-    ProviderPreset("openai", "OpenAI", "https://api.openai.com/v1/", "gpt-4o-mini"),
-    ProviderPreset("groq", "Groq", "https://api.groq.com/openai/v1/", "llama-3.3-70b"),
-    ProviderPreset("ollama", "Ollama (Local)", "http://localhost:11434/v1/", "llama-3.3-70b"),
-    ProviderPreset("openrouter", "OpenRouter", "https://openrouter.ai/api/v1/", "claude-3-5-sonnet"),
+    ProviderPreset("openai", "OpenAI", "https://api.openai.com/v1/"),
+    ProviderPreset("groq", "Groq", "https://api.groq.com/openai/v1/"),
+    ProviderPreset("ollama", "Ollama (Local)", "http://localhost:11434/v1/"),
+    ProviderPreset("openrouter", "OpenRouter", "https://openrouter.ai/api/v1/"),
 )
 
-private val modelSuggestions = listOf("gpt-4o-mini", "gpt-4o", "claude-3-5-sonnet", "llama-3.3-70b")
-
 @Composable
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 fun AiAgentSettingsScreen(
     onBack: () -> Unit,
     onSaved: () -> Unit = {},
@@ -119,6 +117,10 @@ fun AiAgentSettingsScreen(
     }
     var baseUrl by remember { mutableStateOf(store.baseUrl) }
     var model by remember { mutableStateOf(store.model) }
+    var availableModels by remember { mutableStateOf(emptyList<String>()) }
+    var modelLoadError by remember { mutableStateOf<String?>(null) }
+    var loadingModels by remember { mutableStateOf(false) }
+    var modelMenuExpanded by remember { mutableStateOf(false) }
     var apiKey by remember { mutableStateOf(store.apiKey) }
     var showKey by remember { mutableStateOf(false) }
     var responseStreaming by remember { mutableStateOf(store.responseStreaming) }
@@ -128,8 +130,10 @@ fun AiAgentSettingsScreen(
     var showResetConfirmation by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
     var resetNotice by remember { mutableStateOf(false) }
-    val configured = enabled && baseUrl.isNotBlank() && model.isNotBlank() &&
+    var enabledTouched by remember { mutableStateOf(false) }
+    val hasProviderConfiguration = baseUrl.isNotBlank() && model.isNotBlank() &&
         (apiKey.isNotBlank() || provider == "ollama")
+    val configured = enabled && hasProviderConfiguration
 
     BackHandler(onBack = onBack)
 
@@ -164,13 +168,15 @@ fun AiAgentSettingsScreen(
             ) {
                 Button(
                     onClick = {
-                            store.isEnabled = enabled
+                            val shouldEnable = if (enabledTouched) enabled else enabled || hasProviderConfiguration
+                            store.isEnabled = shouldEnable
                             store.provider = provider
                             store.baseUrl = baseUrl.trim()
                             store.model = model.trim()
                             store.apiKey = apiKey
                             store.responseStreaming = responseStreaming
                             store.toolsEnabled = toolsEnabled
+                            enabled = shouldEnable
                             saved = true
                             resetNotice = false
                             onSaved()
@@ -238,7 +244,11 @@ fun AiAgentSettingsScreen(
                         }
                         AgentToggle(
                             checked = enabled,
-                            onCheckedChange = { enabled = it; saved = false },
+                            onCheckedChange = {
+                                enabled = it
+                                enabledTouched = true
+                                saved = false
+                            },
                             large = true,
                         )
                     }
@@ -260,9 +270,15 @@ fun AiAgentSettingsScreen(
                                 label = preset.label,
                                 selected = provider == preset.id,
                                 onClick = {
+                                    val endpointChanged = baseUrl != preset.baseUrl
                                     provider = preset.id
                                     baseUrl = preset.baseUrl
-                                    model = preset.model
+                                    if (endpointChanged) {
+                                        model = ""
+                                        availableModels = emptyList()
+                                        modelLoadError = null
+                                    }
+                                    modelMenuExpanded = false
                                     testResult = null
                                     saved = false
                                 },
@@ -281,44 +297,37 @@ fun AiAgentSettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     ConfigTextField(
                         value = baseUrl,
-                        onValueChange = { baseUrl = it; provider = "custom"; saved = false; testResult = null },
+                        onValueChange = {
+                            baseUrl = it
+                            provider = "custom"
+                            model = ""
+                            availableModels = emptyList()
+                            modelLoadError = null
+                            modelMenuExpanded = false
+                            saved = false
+                            testResult = null
+                        },
                         icon = { Icon(Icons.Rounded.Dns, null, tint = colors.gold, modifier = Modifier.size(18.dp)) },
                         placeholder = "https://api.domain.com/v1/",
                         keyboardType = KeyboardType.Uri,
                     )
                     Spacer(Modifier.height(16.dp))
-                    FieldLabel("Model Identifier")
-                    Spacer(Modifier.height(4.dp))
-                    FieldHint("Model name used to process your requests.")
-                    Spacer(Modifier.height(8.dp))
-                    ConfigTextField(
-                        value = model,
-                        onValueChange = { model = it; saved = false; testResult = null },
-                        icon = { Icon(Icons.Rounded.Psychology, null, tint = colors.gold, modifier = Modifier.size(18.dp)) },
-                        placeholder = "gpt-4o-mini",
-                        keyboardType = KeyboardType.Ascii,
-                    )
-                    Spacer(Modifier.height(9.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        modelSuggestions.forEach { suggestion ->
-                            ModelChip(suggestion, model == suggestion) { model = suggestion; saved = false; testResult = null }
-                        }
-                    }
-                }
-            }
-
-            item {
-                ConfigCard {
-                    ConfigSectionHeader("AUTHENTICATION & STORAGE", Icons.Rounded.Key)
-                    Spacer(Modifier.height(16.dp))
                     FieldLabel("API Key")
                     Spacer(Modifier.height(4.dp))
-                    FieldHint("Stored encrypted on this device and sent only to the configured endpoint.")
+                    FieldHint("Required by most hosted providers; stored encrypted on this device.")
                     Spacer(Modifier.height(8.dp))
                     ConfigTextField(
                         value = apiKey,
-                        onValueChange = { apiKey = it; saved = false; testResult = null },
+                        onValueChange = {
+                            apiKey = it
+                            availableModels = emptyList()
+                            modelLoadError = null
+                            modelMenuExpanded = false
+                            saved = false
+                            testResult = null
+                        },
                         placeholder = "sk-...",
+                        icon = { Icon(Icons.Rounded.Key, null, tint = colors.gold, modifier = Modifier.size(18.dp)) },
                         keyboardType = KeyboardType.Password,
                         visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                         trailing = {
@@ -332,6 +341,117 @@ fun AiAgentSettingsScreen(
                             }
                         },
                     )
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FieldLabel("Model Identifier")
+                        TextButton(
+                            onClick = {
+                                loadingModels = true
+                                modelLoadError = null
+                                scope.launch {
+                                    val result = client.fetchModels(baseUrl, apiKey)
+                                    availableModels = result.models
+                                    modelLoadError = result.error
+                                    if (result.models.isNotEmpty() && model !in result.models) {
+                                        model = ""
+                                        saved = false
+                                        testResult = null
+                                    }
+                                    loadingModels = false
+                                }
+                            },
+                            enabled = !loadingModels && baseUrl.isNotBlank(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            if (loadingModels) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    color = colors.gold,
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Icon(Icons.Rounded.Refresh, null, tint = colors.gold, modifier = Modifier.size(16.dp))
+                            }
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                if (availableModels.isEmpty()) "Load models" else "Refresh",
+                                color = colors.gold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF121210))
+                                .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(12.dp))
+                                .clickable(
+                                    enabled = availableModels.isNotEmpty(),
+                                    role = Role.Button,
+                                    onClick = { modelMenuExpanded = true },
+                                )
+                                .padding(horizontal = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        ) {
+                            Icon(Icons.Rounded.Psychology, null, tint = colors.gold, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = model.ifBlank {
+                                    if (availableModels.isEmpty()) "Load models to choose" else "Select a model"
+                                },
+                                modifier = Modifier.weight(1f),
+                                color = if (model.isBlank()) colors.textMuted else colors.textPrimary,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Icon(Icons.Rounded.ArrowDropDown, null, tint = colors.textMuted, modifier = Modifier.size(20.dp))
+                        }
+                        DropdownMenu(
+                            expanded = modelMenuExpanded,
+                            onDismissRequest = { modelMenuExpanded = false },
+                        ) {
+                            availableModels.forEach { modelId ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            modelId,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontFamily = FontFamily.Monospace,
+                                        )
+                                    },
+                                    onClick = {
+                                        model = modelId
+                                        modelMenuExpanded = false
+                                        saved = false
+                                        testResult = null
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    when {
+                        modelLoadError != null -> Text(
+                            modelLoadError.orEmpty(),
+                            color = colors.expense,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                        )
+                        availableModels.isNotEmpty() -> FieldHint("${availableModels.size} models available. Tap to select one.")
+                        else -> FieldHint("Fetch the available models from this provider.")
+                    }
                     Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -344,7 +464,7 @@ fun AiAgentSettingsScreen(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(colors.cardRaised)
                                 .border(1.dp, colors.gold.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
-                                .clickable(enabled = !testing) {
+                                .clickable(enabled = !testing && model.isNotBlank()) {
                                     testing = true
                                     testResult = null
                                     scope.launch {
@@ -416,7 +536,10 @@ fun AiAgentSettingsScreen(
                         enabled = false
                         provider = openAi.id
                         baseUrl = openAi.baseUrl
-                        model = openAi.model
+                        model = ""
+                        availableModels = emptyList()
+                        modelLoadError = null
+                        modelMenuExpanded = false
                         apiKey = ""
                         showKey = false
                         responseStreaming = true
@@ -501,25 +624,6 @@ private fun PresetChip(label: String, selected: Boolean, onClick: () -> Unit) {
         if (selected) Box(Modifier.size(6.dp).clip(CircleShape).background(colors.gold))
         Text(label, color = if (selected) colors.gold else colors.textMuted, fontSize = 11.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
     }
-}
-
-@Composable
-private fun ModelChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = AppTheme.colors
-    Text(
-        label,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) colors.gold.copy(alpha = 0.12f) else Color(0xFF141413))
-            .border(1.dp, if (selected) colors.gold.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.07f), RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 6.dp),
-        color = if (selected) colors.gold else colors.textMuted,
-        fontSize = 10.sp,
-        fontFamily = FontFamily.Monospace,
-        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        maxLines = 1,
-    )
 }
 
 @Composable

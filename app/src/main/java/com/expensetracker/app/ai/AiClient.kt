@@ -7,6 +7,14 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -48,6 +56,9 @@ class AiClient {
             temperature = 0.2,
             tools = tools?.map { ToolWrapper("function", it) },
             stream = settings.responseStreaming,
+            reasoningEffort = settings.reasoningEffortFor(settings.model).takeUnless {
+                it == AiSettingsStore.REASONING_EFFORT_AUTO
+            },
         )
 
         val body = json.encodeToString(ChatRequest.serializer(), request)
@@ -60,12 +71,30 @@ class AiClient {
         if (apiKey.isNotBlank()) requestBuilder.addHeader("Authorization", "Bearer $apiKey")
         val httpRequest = requestBuilder.build()
 
-        Log.d("AiAgent", "→ API request: POST $baseUrl/chat/completions  model=${settings.model}  stream=true  msgs=${messages.size}")
+        Log.d(
+            "AiAgent",
+            "→ API request: POST $baseUrl/chat/completions  model=${settings.model}  stream=${settings.responseStreaming}  tools=${tools?.size ?: 0}  reasoning=${settings.reasoningEffortFor(settings.model)}  msgs=${messages.size}",
+        )
         try {
             client.newCall(httpRequest).execute().use { response ->
                 if (!response.isSuccessful) {
                     val errorBody = response.body?.string() ?: ""
-                    return@withContext AiCompletion(null, null, "HTTP ${response.code}: ${errorBody.take(300)}")
+                    val providerError = runCatching {
+                        json.decodeFromString(ApiErrorEnvelope.serializer(), errorBody).error
+                    }.getOrNull()
+                    val requestId = response.header("x-request-id") ?: response.header("x-task-id")
+                    val detail = providerError?.message?.takeIf { it.isNotBlank() }
+                        ?: errorBody.take(240)
+                    val error = buildString {
+                        append("HTTP ${response.code}: $detail")
+                        providerError?.param?.takeIf { it.isNotBlank() }?.let { append(" (parameter: $it)") }
+                        providerError?.type?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                        if (response.code == 400 && providerError?.param.isNullOrBlank()) {
+                            append(" · Provider did not identify the rejected field")
+                        }
+                        requestId?.let { append(" · Request ID: $it") }
+                    }
+                    return@withContext AiCompletion(null, null, error)
                 }
 
                 if (!settings.responseStreaming) {
@@ -202,6 +231,127 @@ class AiClient {
                 ConnectionTestResult(false, elapsed, e.localizedMessage ?: "Connection failed")
             }
         }
+
+    suspend fun fetchModels(baseUrl: String, apiKey: String): ModelListResult = withContext(Dispatchers.IO) {
+        val normalizedUrl = baseUrl.trim().removeSuffix("/")
+        val normalizedKey = apiKey.trim()
+        if (normalizedUrl.isBlank()) {
+            return@withContext ModelListResult(emptyList(), "Enter a Base URL first")
+        }
+
+        val modelsClient = client.newBuilder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(20, TimeUnit.SECONDS)
+            .build()
+
+        try {
+            val requestBuilder = Request.Builder()
+                .url("$normalizedUrl/models")
+                .get()
+                .addHeader("Accept", "application/json")
+            if (normalizedKey.isNotBlank()) requestBuilder.addHeader("Authorization", "Bearer $normalizedKey")
+
+            modelsClient.newCall(requestBuilder.build()).execute().use { response ->
+                if (!response.isSuccessful) {
+                    val message = when (response.code) {
+                        401 -> "API key required or invalid. Check the API Key field above."
+                        403 -> "This API key cannot list models. Check its permissions."
+                        404 -> "The /models endpoint was not found. Check the Base URL."
+                        else -> "HTTP ${response.code}: ${response.message}"
+                    }
+                    return@withContext ModelListResult(emptyList(), message)
+                }
+
+                val responseBody = response.body?.string()
+                    ?: return@withContext ModelListResult(emptyList(), "The provider returned an empty model list")
+                val parsed = try {
+                    parseModelOptions(responseBody)
+                } catch (_: Exception) {
+                    return@withContext ModelListResult(emptyList(), "Could not read the model list from this endpoint")
+                }
+
+                if (parsed.isEmpty()) {
+                    ModelListResult(emptyList(), "No models were returned by this endpoint")
+                } else {
+                    ModelListResult(
+                        models = parsed.keys.toList(),
+                        error = null,
+                        effortsByModel = parsed,
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            ModelListResult(emptyList(), e.localizedMessage ?: "Could not load models")
+        }
+    }
+
+    /**
+     * Reads `/models` tolerantly: providers expose reasoning support in a few
+     * different shapes, and most expose nothing at all.
+     */
+    private fun parseModelOptions(body: String): LinkedHashMap<String, List<String>?> {
+        val out = LinkedHashMap<String, List<String>?>()
+        val root = json.parseToJsonElement(body).jsonObject
+        val data = root["data"]?.jsonArray ?: return out
+        data.forEach { element ->
+            val obj = (element as? JsonObject) ?: return@forEach
+            val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim()
+            if (id.isNullOrBlank()) return@forEach
+            out[id] = reasoningLevels(obj)
+        }
+        val sorted = out.entries.sortedBy { it.key }
+        return LinkedHashMap<String, List<String>?>().apply {
+            sorted.forEach { put(it.key, it.value) }
+        }
+    }
+
+    private fun reasoningLevels(obj: JsonObject): List<String>? {
+        fun JsonElement.strings(): List<String>? = (this as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
+            ?.filter { it.isNotEmpty() }
+
+        listOf(
+            "reasoning_efforts",
+            "supported_reasoning_efforts",
+            "reasoning_effort_values",
+        ).forEach { key ->
+            obj[key]?.strings()?.takeIf { it.isNotEmpty() }?.let { return it.normalizeLevels() }
+        }
+
+        when (val reasoning = obj["reasoning"]) {
+            is JsonArray -> reasoning.strings()?.takeIf { it.isNotEmpty() }?.let {
+                return it.normalizeLevels()
+            }
+            is JsonObject -> {
+                listOf("efforts", "levels", "values", "supported_efforts").forEach { key ->
+                    reasoning[key]?.strings()?.takeIf { it.isNotEmpty() }?.let {
+                        return it.normalizeLevels()
+                    }
+                }
+                return null
+            }
+            else -> Unit
+        }
+
+        obj["supported_parameters"]?.strings()?.let { params ->
+            val supportsReasoning = params.any {
+                it == "reasoning" || it == "reasoning_effort" || it == "include_reasoning"
+            }
+            return if (supportsReasoning) null else emptyList()
+        }
+
+        return null
+    }
+
+    private fun List<String>.normalizeLevels(): List<String> {
+        // Keep whatever the provider advertises, including levels this app has
+        // never heard of ("max", "xhigh", …). Only drop duplicates and "auto",
+        // which is our own sentinel for "omit the field".
+        return map { it.lowercase().trim() }
+            .filter { it.isNotEmpty() && it != "auto" }
+            .distinct()
+    }
 }
 
 data class AiCompletion(
@@ -214,6 +364,17 @@ data class ConnectionTestResult(
     val connected: Boolean,
     val elapsedMs: Long,
     val message: String,
+)
+
+data class ModelListResult(
+    val models: List<String>,
+    val error: String?,
+    /**
+     * Reasoning levels each model advertises. A null value means the provider
+     * said nothing, so the app falls back to the standard ladder; an empty list
+     * means the model explicitly does not accept a reasoning effort.
+     */
+    val effortsByModel: Map<String, List<String>?> = emptyMap(),
 )
 
 @Serializable
@@ -286,7 +447,24 @@ private data class ChatRequest(
     val temperature: Double = 0.2,
     val tools: List<ToolWrapper>? = null,
     val stream: Boolean = false,
+    @SerialName("reasoning_effort") val reasoningEffort: String? = null,
 )
+
+@Serializable
+private data class ApiErrorEnvelope(val error: ApiError? = null) {
+    @Serializable
+    data class ApiError(
+        val message: String? = null,
+        val param: String? = null,
+        val type: String? = null,
+    )
+}
+
+@Serializable
+private data class ModelListResponse(val data: List<ModelDescriptor> = emptyList()) {
+    @Serializable
+    data class ModelDescriptor(val id: String? = null)
+}
 
 @Serializable
 private data class ChatResponse(val choices: List<ResponseChoice> = emptyList()) {
