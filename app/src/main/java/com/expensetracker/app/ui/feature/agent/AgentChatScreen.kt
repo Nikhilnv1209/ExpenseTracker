@@ -293,8 +293,8 @@ fun AgentChatScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .padding(end = 12.dp)
-                            .size(36.dp)
+                            .padding(end = 10.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -303,7 +303,12 @@ fun AgentChatScreen(
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "AI settings", tint = colors.gold)
+                        Icon(
+                            Icons.Rounded.Settings,
+                            contentDescription = "AI settings",
+                            tint = colors.gold,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
