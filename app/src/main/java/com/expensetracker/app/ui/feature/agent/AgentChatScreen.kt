@@ -207,7 +207,27 @@ fun AgentChatScreen(
                         Text("Agent", color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                     }
                 },
-                navigationIcon = {},
+                navigationIcon = {
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onBack,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = colors.gold,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                },
                 actions = {
                     Box(
                         modifier = Modifier
@@ -252,8 +272,8 @@ fun AgentChatScreen(
                     .fillMaxWidth()
                     .imePadding()
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .padding(bottom = 64.dp),
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 6.dp, bottom = 8.dp),
             ) {
                 Column(
                     modifier = Modifier

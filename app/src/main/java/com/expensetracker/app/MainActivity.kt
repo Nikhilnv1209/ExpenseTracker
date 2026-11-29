@@ -197,7 +197,10 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val tabRoutes = setOf("home", "transactions", "agent", "settings")
-                    if (currentRoute in tabRoutes && !settingsSheetOpen && !agentSheetOpen) {
+                    // The chat owns the whole screen: no tab bar while talking to the agent.
+                    if (currentRoute in tabRoutes && currentRoute != "agent" &&
+                        !settingsSheetOpen && !agentSheetOpen
+                    ) {
                         AppBottomBar(
                             currentRoute = currentRoute,
                             onNavigate = { route ->
