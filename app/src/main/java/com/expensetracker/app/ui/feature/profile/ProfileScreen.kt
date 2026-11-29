@@ -2,14 +2,30 @@ package com.expensetracker.app.ui.feature.profile
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CurrencyRupee
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -20,49 +36,164 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.expensetracker.app.ui.components.WarmBackdrop
 import com.expensetracker.app.ui.theme.AppTheme
 
 @Composable
-fun ProfileScreen(onBack: () -> Unit, onOpenSettings: () -> Unit, onManageAccounts: () -> Unit) {
-    val c = AppTheme.colors
+fun ProfileScreen(
+    onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onManageAccounts: () -> Unit,
+) {
+    val colors = AppTheme.colors
+
     Box(Modifier.fillMaxSize()) {
         WarmBackdrop()
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 20.dp)) {
-            Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = c.gold)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = colors.gold)
                 }
-                Text("Profile", style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
+                Text(
+                    text = "Profile",
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                    color = colors.textPrimary,
+                )
+                Spacer(Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(colors.cardRaised.copy(alpha = 0.75f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Person, contentDescription = null, tint = colors.gold, modifier = Modifier.size(19.dp))
+                }
             }
-            Spacer(Modifier.height(24.dp))
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(80.dp).clip(CircleShape).background(c.cardRaised), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Person, contentDescription = null, tint = c.gold, modifier = Modifier.size(40.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 20.dp, bottom = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(CircleShape)
+                        .background(colors.cardRaised.copy(alpha = 0.8f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Person, contentDescription = null, tint = colors.gold, modifier = Modifier.size(38.dp))
                 }
-                Spacer(Modifier.height(12.dp))
-                Text("Personal profile", style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
+                Spacer(Modifier.height(14.dp))
+                Text("Personal profile", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.cardRaised.copy(alpha = 0.55f))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(colors.secondary))
+                    Spacer(Modifier.width(7.dp))
+                    Text("Local vault · Personal book", style = MaterialTheme.typography.labelMedium, color = colors.textMuted)
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
+            ) {
+                ProfileSection(title = "ACCOUNT & PREFERENCES") {
+                    ProfileRow(Icons.Rounded.CurrencyRupee, "Default currency", "Manage in Settings", onOpenSettings)
+                    ProfileDivider()
+                    ProfileRow(Icons.Rounded.AccountBalance, "Linked accounts", "Bank accounts and cards", onManageAccounts)
+                    ProfileDivider()
+                    ProfileRow(Icons.Rounded.Settings, "App settings", "Preferences and data", onOpenSettings)
+                }
+                ProfileSection(title = "SECURITY & ACCESS") {
+                    ProfileRow(Icons.Rounded.Security, "Privacy and permissions", "Manage in Settings", onOpenSettings)
+                }
                 Spacer(Modifier.height(4.dp))
-                Text("Local vault", style = MaterialTheme.typography.bodyMedium, color = c.textMuted)
-            }
-            Spacer(Modifier.height(32.dp))
-            Text("ACCOUNT & PREFERENCES", style = MaterialTheme.typography.labelSmall, color = c.textMuted)
-            Spacer(Modifier.height(10.dp))
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.cardRaised.copy(alpha = 0.6f))) {
-                ProfileRow(Icons.Rounded.AccountBalance, "Linked accounts", onManageAccounts)
-                ProfileRow(Icons.Rounded.Settings, "Settings", onOpenSettings)
+                Text(
+                    text = "CASHLANE  ·  ON-DEVICE FINANCE",
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textMuted.copy(alpha = 0.75f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ProfileRow(icon: ImageVector, label: String, onClick: () -> Unit) {
-    val c = AppTheme.colors
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = c.gold, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(16.dp))
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
-        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = c.textMuted)
+private fun ProfileSection(title: String, content: @Composable () -> Unit) {
+    val colors = AppTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = title,
+            modifier = Modifier.padding(horizontal = 8.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textMuted,
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(colors.card.copy(alpha = 0.72f)),
+        ) { content() }
     }
+}
+
+@Composable
+private fun ProfileRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    val colors = AppTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.size(38.dp).clip(CircleShape).background(colors.cardRaised.copy(alpha = 0.8f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = colors.gold, modifier = Modifier.size(19.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
+            Spacer(Modifier.height(3.dp))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+        }
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.textMuted)
+    }
+}
+
+@Composable
+private fun ProfileDivider() {
+    Spacer(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .height(1.dp)
+            .background(AppTheme.colors.textMuted.copy(alpha = 0.12f)),
+    )
 }
