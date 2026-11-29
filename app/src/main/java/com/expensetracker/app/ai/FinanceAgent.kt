@@ -42,8 +42,10 @@ class FinanceAgent(context: Context) {
         val chatStart = System.currentTimeMillis()
         Log.d("AiAgent", "chat() start — user message: \"${userMessage.take(80)}\" | history: ${history.size} msgs")
 
+        val tools = if (settingsStore.toolsEnabled) buildToolDefinitions() else null
+
         val messages = mutableListOf(
-            ChatMessageData(role = "system", content = buildSystemPrompt()),
+            ChatMessageData(role = "system", content = buildSystemPrompt(toolsEnabled = tools != null)),
         )
 
         history.forEach { (role, text) ->
@@ -54,7 +56,6 @@ class FinanceAgent(context: Context) {
 
         messages.add(ChatMessageData(role = "user", content = userMessage))
 
-        val tools = buildToolDefinitions()
         val contentAccumulator = StringBuilder()
 
         repeat(5) { iteration ->
@@ -129,13 +130,12 @@ class FinanceAgent(context: Context) {
         "The AI took too many steps. Try simplifying your request."
     }
 
-    private fun buildSystemPrompt(): String {
+    private fun buildSystemPrompt(toolsEnabled: Boolean): String {
         return """
             You are a helpful finance assistant inside an Android expense tracker app.
             Today is ${LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))}.
 
-            Use the available tools to answer questions about the user's spending, modify transactions, or manage settings.
-            Always call tools to get real data before answering — never guess or make up numbers.
+            ${if (toolsEnabled) "Use the available tools to answer questions about the user's spending and perform requested ledger actions. Always call tools to get real data before answering — never guess or make up numbers." else "Ledger tools are disabled. Do not claim to have read or changed the user's financial data; answer only with general guidance."}
             Be concise and friendly. Use markdown formatting for readability.
         """.trimIndent()
     }

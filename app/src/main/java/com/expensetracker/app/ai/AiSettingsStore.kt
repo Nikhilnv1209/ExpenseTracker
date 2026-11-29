@@ -54,6 +54,14 @@ class AiSettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_ENABLED, value).apply()
 
+    var responseStreaming: Boolean
+        get() = prefs.getBoolean(KEY_RESPONSE_STREAMING, true)
+        set(value) = prefs.edit().putBoolean(KEY_RESPONSE_STREAMING, value).apply()
+
+    var toolsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TOOLS_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_TOOLS_ENABLED, value).apply()
+
     var provider: String
         get() = prefs.getString(KEY_PROVIDER, PROVIDER_OPENAI_COMPATIBLE) ?: PROVIDER_OPENAI_COMPATIBLE
         set(value) = prefs.edit().putString(KEY_PROVIDER, value).apply()
@@ -74,13 +82,17 @@ class AiSettingsStore(context: Context) {
         prefs.edit().clear().apply()
     }
 
-    fun isConfigured(): Boolean = isEnabled && apiKey.isNotBlank() && baseUrl.isNotBlank() && model.isNotBlank()
+    fun isConfigured(): Boolean = isEnabled && baseUrl.isNotBlank() && model.isNotBlank() &&
+        (apiKey.isNotBlank() || provider == PROVIDER_OLLAMA)
 
     suspend fun isConfiguredAsync(): Boolean = withContext(Dispatchers.IO) { isConfigured() }
 
     companion object {
         const val PROVIDER_OPENAI_COMPATIBLE = "OpenAI-Compatible"
+        const val PROVIDER_OLLAMA = "ollama"
         const val KEY_ENABLED = "enabled"
+        const val KEY_RESPONSE_STREAMING = "response_streaming"
+        const val KEY_TOOLS_ENABLED = "tools_enabled"
         const val KEY_PROVIDER = "provider"
         const val KEY_BASE_URL = "base_url"
         const val KEY_MODEL = "model"

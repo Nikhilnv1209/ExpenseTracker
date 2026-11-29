@@ -29,6 +29,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.expensetracker.app.ui.components.AppBottomBar
 import com.expensetracker.app.ui.feature.agent.AgentChatScreen
+import com.expensetracker.app.ui.feature.agent.AiAgentSettingsScreen
 import com.expensetracker.app.ui.feature.accounts.AccountsScreen
 import com.expensetracker.app.ui.feature.aliases.AliasesScreen
 import com.expensetracker.app.ui.feature.categoryrules.CategoryRulesScreen
@@ -67,6 +68,7 @@ class MainActivity : ComponentActivity() {
                     val navController = rememberNavController()
                     var selectedCurrency by remember { mutableStateOf(currencies[1]) }
                     var settingsSheetOpen by remember { mutableStateOf(false) }
+                    var aiSettingsVersion by remember { mutableStateOf(0) }
                     val pendingId = pendingTransactionId.value
                     val backStackEntry by navController.currentBackStackEntryAsState()
                     val currentRoute = backStackEntry?.destination?.route
@@ -167,7 +169,17 @@ class MainActivity : ComponentActivity() {
                             com.expensetracker.app.ui.feature.reminders.RemindersScreen(onBack = { navController.popBackStack() })
                         }
                         composable("agent") {
-                            AgentChatScreen(onBack = { navController.popBackStack() })
+                            AgentChatScreen(
+                                onBack = { navController.popBackStack() },
+                                onOpenSettings = { navController.navigate("agent_settings") },
+                                settingsVersion = aiSettingsVersion,
+                            )
+                        }
+                        composable("agent_settings") {
+                            AiAgentSettingsScreen(
+                                onBack = { navController.popBackStack() },
+                                onSaved = { aiSettingsVersion++ },
+                            )
                         }
                         composable("transaction_detail/{id}") { entry ->
                             val id = entry.arguments?.getString("id")?.toLongOrNull() ?: -1L

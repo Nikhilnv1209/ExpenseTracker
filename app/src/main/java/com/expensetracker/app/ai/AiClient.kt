@@ -3,6 +3,8 @@ package com.expensetracker.app.ai
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -14,6 +16,7 @@ import android.util.Log
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+@OptIn(ExperimentalSerializationApi::class)
 class AiClient {
 
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -21,10 +24,13 @@ class AiClient {
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .callTimeout(150, TimeUnit.SECONDS)
-        .addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.HEADERS })
+        .addInterceptor(HttpLoggingInterceptor().apply {
+            redactHeader("Authorization")
+            level = HttpLoggingInterceptor.Level.HEADERS
+        })
         .build()
 
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
 
     suspend fun complete(
         settings: AiSettingsStore,
@@ -35,25 +41,24 @@ class AiClient {
     ): AiCompletion = withContext(Dispatchers.IO) {
         val baseUrl = settings.baseUrl.trim().removeSuffix("/")
         val apiKey = settings.apiKey.trim()
-        if (apiKey.isBlank()) return@withContext AiCompletion(null, null, "API key is blank")
 
         val request = ChatRequest(
             model = settings.model,
             messages = messages,
             temperature = 0.2,
             tools = tools?.map { ToolWrapper("function", it) },
-            stream = true,
+            stream = settings.responseStreaming,
         )
 
         val body = json.encodeToString(ChatRequest.serializer(), request)
             .toRequestBody("application/json".toMediaType())
 
-        val httpRequest = Request.Builder()
+        val requestBuilder = Request.Builder()
             .url("$baseUrl/chat/completions")
             .post(body)
-            .addHeader("Authorization", "Bearer $apiKey")
             .addHeader("Content-Type", "application/json")
-            .build()
+        if (apiKey.isNotBlank()) requestBuilder.addHeader("Authorization", "Bearer $apiKey")
+        val httpRequest = requestBuilder.build()
 
         Log.d("AiAgent", "→ API request: POST $baseUrl/chat/completions  model=${settings.model}  stream=true  msgs=${messages.size}")
         try {
@@ -61,6 +66,19 @@ class AiClient {
                 if (!response.isSuccessful) {
                     val errorBody = response.body?.string() ?: ""
                     return@withContext AiCompletion(null, null, "HTTP ${response.code}: ${errorBody.take(300)}")
+                }
+
+                if (!settings.responseStreaming) {
+                    val responseBody = response.body?.string()
+                        ?: return@withContext AiCompletion(null, null, "Empty response body")
+                    return@withContext try {
+                        val parsed = json.decodeFromString(ChatResponse.serializer(), responseBody)
+                        val message = parsed.choices.firstOrNull()?.message
+                        message?.content?.let(onContentDelta)
+                        AiCompletion(message?.content, message?.toolCalls, null)
+                    } catch (e: Exception) {
+                        AiCompletion(null, null, e.localizedMessage ?: "Could not read response")
+                    }
                 }
 
                 val reader = response.body?.byteStream()?.bufferedReader()
@@ -141,6 +159,49 @@ class AiClient {
             AiCompletion(null, null, e.localizedMessage ?: e.message ?: "Network error")
         }
     }
+
+    suspend fun testConnection(baseUrl: String, model: String, apiKey: String): ConnectionTestResult =
+        withContext(Dispatchers.IO) {
+            val normalizedUrl = baseUrl.trim().removeSuffix("/")
+            val normalizedKey = apiKey.trim()
+            if (normalizedUrl.isBlank() || model.isBlank()) {
+                return@withContext ConnectionTestResult(false, 0, "Enter a Base URL and model first")
+            }
+
+            val request = ChatRequest(
+                model = model.trim(),
+                messages = listOf(ChatMessageData(role = "user", content = "Reply with OK.")),
+                temperature = 0.0,
+                stream = false,
+            )
+            val body = json.encodeToString(ChatRequest.serializer(), request)
+                .toRequestBody("application/json".toMediaType())
+            val requestBuilder = Request.Builder()
+                .url("$normalizedUrl/chat/completions")
+                .post(body)
+                .addHeader("Content-Type", "application/json")
+            if (normalizedKey.isNotBlank()) requestBuilder.addHeader("Authorization", "Bearer $normalizedKey")
+            val httpRequest = requestBuilder.build()
+            val pingClient = client.newBuilder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .callTimeout(20, TimeUnit.SECONDS)
+                .build()
+            val start = System.currentTimeMillis()
+            try {
+                pingClient.newCall(httpRequest).execute().use { response ->
+                    val elapsed = System.currentTimeMillis() - start
+                    if (response.isSuccessful) {
+                        ConnectionTestResult(true, elapsed, "Connected (${elapsed}ms)")
+                    } else {
+                        ConnectionTestResult(false, elapsed, "HTTP ${response.code}: ${response.message}")
+                    }
+                }
+            } catch (e: Exception) {
+                val elapsed = System.currentTimeMillis() - start
+                ConnectionTestResult(false, elapsed, e.localizedMessage ?: "Connection failed")
+            }
+        }
 }
 
 data class AiCompletion(
@@ -149,11 +210,19 @@ data class AiCompletion(
     val error: String?,
 )
 
+data class ConnectionTestResult(
+    val connected: Boolean,
+    val elapsedMs: Long,
+    val message: String,
+)
+
 @Serializable
 data class ChatMessageData(
     val role: String,
     val content: String? = null,
+    @SerialName("tool_calls")
     val toolCalls: List<ToolCallData>? = null,
+    @SerialName("tool_call_id")
     val toolCallId: String? = null,
 )
 
@@ -218,6 +287,18 @@ private data class ChatRequest(
     val tools: List<ToolWrapper>? = null,
     val stream: Boolean = false,
 )
+
+@Serializable
+private data class ChatResponse(val choices: List<ResponseChoice> = emptyList()) {
+    @Serializable
+    data class ResponseChoice(val message: ResponseMessage)
+
+    @Serializable
+    data class ResponseMessage(
+        val content: String? = null,
+        @SerialName("tool_calls") val toolCalls: List<ToolCallResponse>? = null,
+    )
+}
 
 @Serializable
 private data class StreamChunk(val choices: List<StreamChoice>) {

@@ -52,8 +52,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -77,11 +75,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.expensetracker.app.ai.AiSettingsStore
 import com.expensetracker.app.ai.AgentMessageRole
@@ -97,12 +92,13 @@ import kotlinx.coroutines.launch
 @Composable
 fun AgentChatScreen(
     onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
+    settingsVersion: Int,
     viewModel: AgentViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val settingsStore = remember { AiSettingsStore(context) }
-    var settingsKey by remember { mutableStateOf(0) }
-    val isEnabled = remember(settingsKey) { settingsStore.isConfigured() }
+    val isEnabled = remember(settingsVersion) { settingsStore.isConfigured() }
     val colors = AppTheme.colors
 
     val messages by viewModel.messages.collectAsState()
@@ -110,7 +106,6 @@ fun AgentChatScreen(
     val sessions by viewModel.sessions.collectAsState()
     val currentSessionId by viewModel.currentSessionId.collectAsState()
     var input by remember { mutableStateOf("") }
-    var showSettings by remember { mutableStateOf(false) }
     var showSessions by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -151,7 +146,7 @@ fun AgentChatScreen(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                onClick = { showSettings = true },
+                                onClick = onOpenSettings,
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -251,6 +246,7 @@ fun AgentChatScreen(
                             .clip(CircleShape)
                             .background(colors.card.copy(alpha = 0.65f))
                             .border(1.dp, colors.gold.copy(alpha = 0.16f), CircleShape)
+                            .clickable(onClick = onOpenSettings)
                             .padding(horizontal = 11.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -314,7 +310,7 @@ fun AgentChatScreen(
                                     .background(colors.card.copy(alpha = 0.72f))
                                     .border(1.dp, colors.gold.copy(alpha = 0.14f), CircleShape)
                                     .clickable {
-                                        if (isEnabled) viewModel.sendMessage(suggestion) else showSettings = true
+                                        if (isEnabled) viewModel.sendMessage(suggestion) else onOpenSettings()
                                     }
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 color = colors.textMuted,
@@ -356,12 +352,6 @@ fun AgentChatScreen(
         )
     }
 
-    if (showSettings) {
-        AiSettingsDialog(
-            onDismiss = { showSettings = false },
-            onSaved = { settingsKey++ },
-        )
-    }
 }
 
 @Composable
@@ -621,154 +611,6 @@ private fun TypingIndicator() {
     }
 }
 
-@Composable
-private fun AiSettingsDialog(
-    onDismiss: () -> Unit,
-    onSaved: () -> Unit = {},
-) {
-    val context = LocalContext.current
-    val store = remember { AiSettingsStore(context) }
-
-    var enabled by remember { mutableStateOf(store.isEnabled) }
-    var baseUrl by remember { mutableStateOf(store.baseUrl) }
-    var model by remember { mutableStateOf(store.model) }
-    var apiKey by remember { mutableStateOf(store.apiKey) }
-    var showKey by remember { mutableStateOf(false) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(24.dp))
-                .padding(24.dp),
-        ) {
-            Text(
-                text = "AI Agent Settings",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Enable AI Agent",
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Switch(
-                    checked = enabled,
-                    onCheckedChange = { enabled = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color(0xFF7C3AED),
-                        checkedTrackColor = Color(0xFF7C3AED).copy(alpha = 0.5f),
-                    ),
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            AiTextField(
-                value = baseUrl,
-                onValueChange = { baseUrl = it },
-                label = "Base URL",
-                placeholder = "https://api.openai.com/v1/",
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            AiTextField(
-                value = model,
-                onValueChange = { model = it },
-                label = "Model",
-                placeholder = "gpt-4o-mini",
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            OutlinedTextField(
-                value = apiKey,
-                onValueChange = { apiKey = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("API Key") },
-                placeholder = { Text("sk-...") },
-                singleLine = true,
-                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    Text(
-                        text = if (showKey) "Hide" else "Show",
-                        fontSize = 12.sp,
-                        color = Color(0xFF7C3AED),
-                        modifier = Modifier
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { showKey = !showKey },
-                            )
-                            .padding(horizontal = 12.dp),
-                    )
-                },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFF7C3AED),
-                    unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
-                    cursorColor = Color(0xFF7C3AED),
-                ),
-                shape = RoundedCornerShape(12.dp),
-            )
-
-            Spacer(Modifier.height(20.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextButton(onClick = onDismiss) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
-                }
-                Spacer(Modifier.width(8.dp))
-                    TextButton(
-                        onClick = {
-                            store.isEnabled = enabled
-                            store.baseUrl = baseUrl
-                            store.model = model
-                            store.apiKey = apiKey
-                            onSaved()
-                            onDismiss()
-                        },
-                    ) {
-                    Text("Save", fontWeight = FontWeight.Bold, color = Color(0xFF7C3AED))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AiTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    placeholder: String,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text(label) },
-        placeholder = { Text(placeholder) },
-        singleLine = true,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = Color(0xFF7C3AED),
-            unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
-            cursorColor = Color(0xFF7C3AED),
-        ),
-        shape = RoundedCornerShape(12.dp),
-    )
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
