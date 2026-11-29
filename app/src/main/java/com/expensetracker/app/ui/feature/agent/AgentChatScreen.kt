@@ -107,6 +107,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -116,6 +117,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.expensetracker.app.R
 import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalDensity
 import com.expensetracker.app.ai.AiSettingsStore
@@ -243,7 +245,7 @@ fun AgentChatScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            Icons.Rounded.ArrowBack,
+                            painter = painterResource(R.drawable.ic_arrow_left),
                             contentDescription = "Back",
                             tint = colors.gold,
                             modifier = Modifier.size(19.dp),
@@ -265,7 +267,7 @@ fun AgentChatScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            Icons.Rounded.EditNote,
+                            painter = painterResource(R.drawable.ic_compose),
                             contentDescription = "New conversation",
                             tint = colors.gold,
                             modifier = Modifier.size(18.dp),
@@ -285,7 +287,7 @@ fun AgentChatScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            Icons.Rounded.History,
+                            painter = painterResource(R.drawable.ic_history_modern),
                             contentDescription = "Chat history",
                             tint = colors.gold,
                             modifier = Modifier.size(18.dp),
@@ -304,7 +306,7 @@ fun AgentChatScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            Icons.Rounded.Settings,
+                            painter = painterResource(R.drawable.ic_tune_sliders),
                             contentDescription = "AI settings",
                             tint = colors.gold,
                             modifier = Modifier.size(18.dp),
