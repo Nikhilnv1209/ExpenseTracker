@@ -402,7 +402,7 @@ fun AgentChatScreen(
                                 horizontalArrangement = Arrangement.Center,
                             ) {
                                 Icon(
-                                    Icons.Rounded.Psychology,
+                                    painter = painterResource(R.drawable.ic_brain),
                                     contentDescription = "Thinking level",
                                     tint = if (reasoningEffort == "auto") colors.textMuted else colors.gold,
                                     modifier = Modifier.size(18.dp),
@@ -425,7 +425,7 @@ fun AgentChatScreen(
 
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(34.dp)
                                 .alpha(if (isEnabled && !isLoading && input.isNotBlank()) 1f else 0.48f)
                                 .background(Brush.linearGradient(listOf(colors.gold, colors.gold.copy(alpha = 0.78f))), CircleShape)
                                 .clickable(
@@ -442,11 +442,11 @@ fun AgentChatScreen(
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = "↑",
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.canvas,
+                            Icon(
+                                painter = painterResource(R.drawable.ic_arrow_up),
+                                contentDescription = "Send",
+                                tint = colors.canvas,
+                                modifier = Modifier.size(17.dp),
                             )
                         }
                     }
