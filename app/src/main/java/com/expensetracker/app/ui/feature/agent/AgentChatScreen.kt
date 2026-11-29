@@ -285,17 +285,21 @@ fun AgentChatScreen(
                         .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    // One style for text, cursor and placeholder so they share a
+                    // baseline and the cursor matches the hint's line box.
+                    val composerStyle = TextStyle(
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        letterSpacing = 0.1.sp,
+                    )
                     BasicTextField(
                         value = input,
                         onValueChange = { input = it },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 42.dp, max = 104.dp),
-                        textStyle = TextStyle(
-                            color = colors.textPrimary,
-                            fontSize = 15.sp,
-                            lineHeight = 21.sp,
-                        ),
+                        textStyle = composerStyle,
                         cursorBrush = SolidColor(colors.gold),
                         enabled = isEnabled && !isLoading,
                         maxLines = 4,
@@ -313,9 +317,8 @@ fun AgentChatScreen(
                             Box {
                                 if (input.isBlank()) {
                                     Text(
-                                        "Ask about your finances...",
-                                        color = colors.textMuted,
-                                        fontSize = 15.sp,
+                                        text = "Ask about your finances...",
+                                        style = composerStyle.copy(color = colors.textMuted),
                                     )
                                 }
                                 innerTextField()
