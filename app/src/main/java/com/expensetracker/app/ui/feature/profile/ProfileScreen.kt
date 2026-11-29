@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CurrencyRupee
@@ -42,7 +41,6 @@ import com.expensetracker.app.ui.theme.AppTheme
 
 @Composable
 fun ProfileScreen(
-    onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     onManageAccounts: () -> Unit,
 ) {
@@ -56,31 +54,15 @@ fun ProfileScreen(
                 .statusBarsPadding()
                 .padding(horizontal = 20.dp),
         ) {
-            Row(
+            Box(
                 modifier = Modifier.fillMaxWidth().height(56.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                contentAlignment = Alignment.CenterStart,
             ) {
-                Box(
-                    modifier = Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onBack),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = colors.gold)
-                }
                 Text(
                     text = "Profile",
                     style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
                     color = colors.textPrimary,
                 )
-                Spacer(Modifier.weight(1f))
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(colors.cardRaised.copy(alpha = 0.75f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.Person, contentDescription = null, tint = colors.gold, modifier = Modifier.size(19.dp))
-                }
             }
 
             Column(

@@ -121,7 +121,6 @@ class MainActivity : ComponentActivity() {
                         }
                         composable("profile") {
                             ProfileScreen(
-                                onBack = { navController.popBackStack() },
                                 onOpenSettings = { navController.navigate("settings") },
                                 onManageAccounts = { navController.navigate("accounts") },
                             )
