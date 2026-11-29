@@ -38,7 +38,14 @@ class AiClient {
         })
         .build()
 
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        explicitNulls = false
+        // Tools depend on defaults such as type="function" and type="object".
+        // Omitting them makes strict OpenAI-compatible gateways reject the call.
+        encodeDefaults = true
+    }
 
     suspend fun complete(
         settings: AiSettingsStore,
@@ -94,6 +101,7 @@ class AiClient {
                         }
                         requestId?.let { append(" · Request ID: $it") }
                     }
+
                     return@withContext AiCompletion(null, null, error)
                 }
 
@@ -169,7 +177,9 @@ class AiClient {
                 val toolCalls = if (toolCallMap.isNotEmpty()) {
                     toolCallMap.toSortedMap().map { (idx, pair) ->
                         ToolCallResponse(
-                            id = toolCallIds[idx] ?: "call_$idx",
+                            // Some gateways stream tool calls without an id. An empty
+                            // id makes the follow-up request invalid, so synthesise one.
+                            id = toolCallIds[idx]?.takeIf { it.isNotBlank() } ?: "call_$idx",
                             function = ToolCallFunction(
                                 name = pair.first,
                                 arguments = pair.second.toString(),
