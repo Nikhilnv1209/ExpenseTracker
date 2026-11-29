@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -38,15 +40,16 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -87,6 +90,7 @@ import com.expensetracker.app.ui.components.GlassCard
 import com.expensetracker.app.ui.components.MarkdownBlock
 import com.expensetracker.app.ui.components.MarkdownTable
 import com.expensetracker.app.ui.components.splitMarkdownByTables
+import com.expensetracker.app.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -99,6 +103,7 @@ fun AgentChatScreen(
     val settingsStore = remember { AiSettingsStore(context) }
     var settingsKey by remember { mutableStateOf(0) }
     val isEnabled = remember(settingsKey) { settingsStore.isConfigured() }
+    val colors = AppTheme.colors
 
     val messages by viewModel.messages.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
@@ -114,23 +119,13 @@ fun AgentChatScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Finance Agent") },
-                navigationIcon = {
-                    Box(
-                        modifier = Modifier
-                            .padding(start = 12.dp)
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onBack,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Back")
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(colors.gold))
+                        Text("Agent", color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                     }
                 },
+                navigationIcon = {},
                 actions = {
                     Box(
                         modifier = Modifier
@@ -146,7 +141,7 @@ fun AgentChatScreen(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.History, contentDescription = "Chat history")
+                        Icon(Icons.Rounded.History, contentDescription = "Chat history", tint = colors.gold)
                     }
                     Box(
                         modifier = Modifier
@@ -160,11 +155,11 @@ fun AgentChatScreen(
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "AI settings")
+                        Icon(Icons.Rounded.Settings, contentDescription = "AI settings", tint = colors.gold)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = colors.canvas,
                 ),
             )
         },
@@ -175,16 +170,9 @@ fun AgentChatScreen(
                     .fillMaxWidth()
                     .imePadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(bottom = 70.dp),
             ) {
-                if (!isEnabled) {
-                    Text(
-                        text = "AI Agent is not enabled. Tap the settings icon to add your API key.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                        modifier = Modifier.padding(bottom = 6.dp),
-                    )
-                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -193,7 +181,7 @@ fun AgentChatScreen(
                         value = input,
                         onValueChange = { input = it },
                         modifier = Modifier.weight(1f),
-                        placeholder = { Text("Ask about your spending...") },
+                        placeholder = { Text("Ask about your finances...", color = colors.textMuted) },
                         enabled = isEnabled,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions.Default.copy(imeAction = ImeAction.Send),
@@ -207,17 +195,19 @@ fun AgentChatScreen(
                             },
                         ),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF7C3AED),
-                            unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
-                            cursorColor = Color(0xFF7C3AED),
+                            focusedBorderColor = colors.gold.copy(alpha = 0.55f),
+                            unfocusedBorderColor = colors.gold.copy(alpha = 0.18f),
+                            cursorColor = colors.gold,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary,
                         ),
                         shape = RoundedCornerShape(24.dp),
                         textStyle = TextStyle.Default.copy(fontSize = 15.sp),
                     )
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
-                            .background(Color(0xFF7C3AED), CircleShape)
+                            .size(44.dp)
+                            .background(Brush.linearGradient(listOf(colors.gold, colors.gold.copy(alpha = 0.78f))), CircleShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -235,7 +225,7 @@ fun AgentChatScreen(
                             text = "↑",
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = colors.canvas,
                         )
                     }
                 }
@@ -247,10 +237,94 @@ fun AgentChatScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 16.dp),
+            .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item { Spacer(Modifier.height(8.dp)) }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.card.copy(alpha = 0.65f))
+                            .border(1.dp, colors.gold.copy(alpha = 0.16f), CircleShape)
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(if (isEnabled) colors.secondary else colors.textMuted))
+                        Text(
+                            text = if (isEnabled) "AI CONNECTED" else "SETUP REQUIRED",
+                            color = colors.textMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.sp,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(colors.card.copy(alpha = 0.72f))
+                            .border(1.dp, colors.gold.copy(alpha = 0.18f), CircleShape)
+                            .clickable {
+                                viewModel.startNewSession()
+                                scope.launch { listState.animateScrollToItem(0) }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.EditNote, contentDescription = "New conversation", tint = colors.gold)
+                    }
+                }
+            }
+
+            if (messages.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(colors.card.copy(alpha = 0.58f))
+                            .border(1.dp, colors.gold.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("Your finance companion", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Ask about spending, categories, merchants, or accounts. Set up an AI connection to enable replies.",
+                            color = colors.textMuted,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                        )
+                    }
+                }
+                item {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("This month’s spending", "Top merchants", "Compare months").forEach { suggestion ->
+                            Text(
+                                text = suggestion,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.card.copy(alpha = 0.72f))
+                                    .border(1.dp, colors.gold.copy(alpha = 0.14f), CircleShape)
+                                    .clickable {
+                                        if (isEnabled) viewModel.sendMessage(suggestion) else showSettings = true
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                color = colors.textMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
 
             items(messages) { msg ->
                 MessageBubble(msg)
@@ -292,8 +366,10 @@ fun AgentChatScreen(
 
 @Composable
 private fun MessageBubble(msg: com.expensetracker.app.ai.AgentMessage) {
+    val colors = AppTheme.colors
     val isUser = msg.role == AgentMessageRole.USER
-    val bg = if (isUser) Color(0xFF7C3AED) else Color(0xFF2A2738)
+    val bg = if (isUser) colors.gold else colors.cardRaised.copy(alpha = 0.82f)
+    val textColor = if (isUser) colors.canvas else colors.textPrimary
     val alignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
 
     Box(
@@ -305,7 +381,7 @@ private fun MessageBubble(msg: com.expensetracker.app.ai.AgentMessage) {
                 text = msg.text,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
-                color = Color.White,
+                color = textColor,
                 modifier = Modifier
                     .wrapContentWidth()
                     .widthIn(max = 280.dp)
@@ -342,34 +418,34 @@ private fun MessageBubble(msg: com.expensetracker.app.ai.AgentMessage) {
                                             androidx.compose.material3.LocalTextStyle provides TextStyle(
                                                 fontSize = 13.sp,
                                                 lineHeight = 18.sp,
-                                                color = Color.White.copy(alpha = 0.85f),
+                color = colors.textPrimary.copy(alpha = 0.88f),
                                             ),
                                         ) {
                                             com.mikepenz.markdown.m3.Markdown(
                                                 content = segment.content,
                                                 modifier = Modifier.fillMaxWidth(),
                                                 colors = com.mikepenz.markdown.m3.markdownColor(
-                                                    text = Color.White.copy(alpha = 0.85f),
-                                                    codeText = Color(0xFFD4A8FF),
-                                                    codeBackground = Color(0xFF15121F),
-                                                    dividerColor = Color.White.copy(alpha = 0.08f),
+                                                text = colors.textPrimary.copy(alpha = 0.88f),
+                                                codeText = colors.gold,
+                                                codeBackground = colors.canvas,
+                                                dividerColor = colors.textMuted.copy(alpha = 0.18f),
                                                 ),
                                                 typography = com.mikepenz.markdown.m3.markdownTypography(
-                                                    text = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, color = Color.White.copy(alpha = 0.85f)),
-                                                    paragraph = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.9f)),
-                                                    h1 = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White),
-                                                    h2 = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = Color.White),
-                                                    h3 = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
-                                                    h4 = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.9f)),
-                                                    h5 = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.9f)),
-                                                    h6 = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.7f)),
-                                                    bullet = TextStyle(fontSize = 14.sp, color = Color.White.copy(alpha = 0.85f)),
-                                                    list = TextStyle(fontSize = 14.sp, color = Color.White.copy(alpha = 0.85f)),
-                                                    ordered = TextStyle(fontSize = 14.sp, color = Color.White.copy(alpha = 0.85f)),
-                                                    code = TextStyle(fontSize = 12.sp, color = Color(0xFFD4A8FF), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                                                    inlineCode = TextStyle(fontSize = 12.sp, color = Color(0xFFD4A8FF), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                                                    quote = TextStyle(fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f), fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
-                                                    link = TextStyle(fontSize = 14.sp, color = Color(0xFFB794F6), fontWeight = FontWeight.Medium),
+                                                    text = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, color = colors.textPrimary.copy(alpha = 0.85f)),
+                                                    paragraph = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = colors.textPrimary.copy(alpha = 0.9f)),
+                                                    h1 = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary),
+                                                    h2 = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary),
+                                                    h3 = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary),
+                                                    h4 = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary.copy(alpha = 0.9f)),
+                                                    h5 = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary.copy(alpha = 0.9f)),
+                                                    h6 = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.textMuted),
+                                                    bullet = TextStyle(fontSize = 14.sp, color = colors.textPrimary.copy(alpha = 0.85f)),
+                                                    list = TextStyle(fontSize = 14.sp, color = colors.textPrimary.copy(alpha = 0.85f)),
+                                                    ordered = TextStyle(fontSize = 14.sp, color = colors.textPrimary.copy(alpha = 0.85f)),
+                                                    code = TextStyle(fontSize = 12.sp, color = colors.gold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                                                    inlineCode = TextStyle(fontSize = 12.sp, color = colors.gold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                                                    quote = TextStyle(fontSize = 13.sp, color = colors.textMuted, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+                                                    link = TextStyle(fontSize = 14.sp, color = colors.gold, fontWeight = FontWeight.Medium),
                                                 ),
                                             )
                                         }
