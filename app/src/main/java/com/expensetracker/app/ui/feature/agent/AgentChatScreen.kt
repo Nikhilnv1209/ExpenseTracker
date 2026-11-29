@@ -202,9 +202,31 @@ fun AgentChatScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(colors.gold))
-                        Text("Agent", color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (isEnabled) colors.secondary else colors.textFaint),
+                        )
+                        Text(
+                            text = "Agent",
+                            color = colors.textPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (!isEnabled) {
+                            Text(
+                                text = "SETUP",
+                                color = colors.textFaint,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp,
+                            )
+                        }
                     }
                 },
                 navigationIcon = {
@@ -231,8 +253,27 @@ fun AgentChatScreen(
                 actions = {
                     Box(
                         modifier = Modifier
-                            .padding(end = 4.dp)
-                            .size(36.dp)
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                viewModel.startNewSession()
+                                scope.launch { listState.animateScrollToItem(0) }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.EditNote,
+                            contentDescription = "New conversation",
+                            tint = colors.gold,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
                             .clip(CircleShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -243,7 +284,12 @@ fun AgentChatScreen(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.History, contentDescription = "Chat history", tint = colors.gold)
+                        Icon(
+                            Icons.Rounded.History,
+                            contentDescription = "Chat history",
+                            tint = colors.gold,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                     Box(
                         modifier = Modifier
@@ -282,8 +328,8 @@ fun AgentChatScreen(
                         .clip(RoundedCornerShape(26.dp))
                         .background(colors.cardRaised.copy(alpha = 0.94f))
                         .border(1.dp, colors.gold.copy(alpha = 0.16f), RoundedCornerShape(26.dp))
-                        .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     // One style for text, cursor and placeholder so they share a
                     // baseline and the cursor matches the hint's line box.
@@ -298,7 +344,7 @@ fun AgentChatScreen(
                         onValueChange = { input = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 42.dp, max = 104.dp),
+                            .heightIn(min = 30.dp, max = 100.dp),
                         textStyle = composerStyle,
                         cursorBrush = SolidColor(colors.gold),
                         enabled = isEnabled && !isLoading,
@@ -334,7 +380,7 @@ fun AgentChatScreen(
                         Box {
                             Row(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(34.dp)
                                     .clip(CircleShape)
                                     .background(
                                         if (reasoningEffort == "auto") colors.card.copy(alpha = 0.6f)
@@ -372,7 +418,7 @@ fun AgentChatScreen(
 
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(40.dp)
                                 .alpha(if (isEnabled && !isLoading && input.isNotBlank()) 1f else 0.48f)
                                 .background(Brush.linearGradient(listOf(colors.gold, colors.gold.copy(alpha = 0.78f))), CircleShape)
                                 .clickable(
@@ -409,47 +455,7 @@ fun AgentChatScreen(
             .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(colors.card.copy(alpha = 0.65f))
-                            .border(1.dp, colors.gold.copy(alpha = 0.16f), CircleShape)
-                            .clickable(onClick = onOpenSettings)
-                            .padding(horizontal = 11.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(if (isEnabled) colors.secondary else colors.textMuted))
-                        Text(
-                            text = if (isEnabled) "AI CONNECTED" else "SETUP REQUIRED",
-                            color = colors.textMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 1.sp,
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(colors.card.copy(alpha = 0.72f))
-                            .border(1.dp, colors.gold.copy(alpha = 0.18f), CircleShape)
-                            .clickable {
-                                viewModel.startNewSession()
-                                scope.launch { listState.animateScrollToItem(0) }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.EditNote, contentDescription = "New conversation", tint = colors.gold)
-                    }
-                }
-            }
+            item { Spacer(Modifier.height(4.dp)) }
 
             if (messages.isEmpty()) {
                 item {
