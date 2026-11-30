@@ -58,14 +58,20 @@ class FinanceAgent(context: Context) {
 
         val contentAccumulator = StringBuilder()
 
-        repeat(5) { iteration ->
+        // Generous ceiling: the agent often needs several lookups before it can answer.
+        val maxSteps = 20
+
+        repeat(maxSteps) { iteration ->
+            val isLastStep = iteration == maxSteps - 1
             val iterStart = System.currentTimeMillis()
-            Log.d("AiAgent", "── Iteration ${iteration + 1}/5 — sending request to API…")
+            Log.d("AiAgent", "── Iteration ${iteration + 1}/$maxSteps — sending request to API…")
 
             val completion = client.complete(
                 settings = settingsStore,
                 messages = messages,
-                tools = tools,
+                // On the final step, withhold the tools so the model has to answer
+                // with the data it already collected instead of looping again.
+                tools = if (isLastStep) null else tools,
                 onContentDelta = { delta ->
                     contentAccumulator.append(delta)
                     onContent(contentAccumulator.toString())
@@ -92,6 +98,15 @@ class FinanceAgent(context: Context) {
                 }
                 if (contentAccumulator.isEmpty()) onContent(finalContent)
                 Log.d("AiAgent", "chat() done — no tool calls, returning final answer (${finalContent.length} chars) in ${System.currentTimeMillis() - chatStart}ms total")
+                return@withContext finalContent
+            }
+
+            if (isLastStep) {
+                val content = completion.content
+                Log.d("AiAgent", "chat() hit the last step with pending tool calls — forcing a final answer")
+                val finalContent = content?.takeIf { it.isNotBlank() }
+                    ?: "I pulled together the numbers but couldn't finish the answer. Try asking for one thing at a time."
+                if (contentAccumulator.isEmpty()) onContent(finalContent)
                 return@withContext finalContent
             }
 
@@ -126,8 +141,8 @@ class FinanceAgent(context: Context) {
             contentAccumulator.clear()
         }
 
-        Log.d("AiAgent", "chat() exhausted 5 iterations in ${System.currentTimeMillis() - chatStart}ms")
-        "The AI took too many steps. Try simplifying your request."
+        Log.d("AiAgent", "chat() exhausted $maxSteps iterations in ${System.currentTimeMillis() - chatStart}ms")
+        "I gathered the data but couldn't wrap up the answer. Try a narrower question, like \"food spending this month\"."
     }
 
     private fun buildSystemPrompt(toolsEnabled: Boolean): String {

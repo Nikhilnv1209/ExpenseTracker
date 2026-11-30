@@ -513,6 +513,7 @@ fun AgentChatScreen(
                 MessageBubble(
                     msg = msg,
                     isStreaming = isLoading && msg === messages.lastOrNull(),
+                    onRetry = viewModel::retryLast,
                 )
             }
 
@@ -962,12 +963,21 @@ private fun EffortBar(
 }
 
 @Composable
-private fun MessageBubble(msg: com.expensetracker.app.ai.AgentMessage, isStreaming: Boolean) {
+private fun MessageBubble(
+    msg: com.expensetracker.app.ai.AgentMessage,
+    isStreaming: Boolean,
+    onRetry: () -> Unit,
+) {
     val colors = AppTheme.colors
     val isUser = msg.role == AgentMessageRole.USER
     val bg = if (isUser) colors.gold else colors.cardRaised.copy(alpha = 0.82f)
     val textColor = if (isUser) colors.canvas else colors.textPrimary
     val alignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
+
+    if (msg.isError) {
+        ErrorState(detail = msg.text, onRetry = onRetry)
+        return
+    }
 
     Box(
         modifier = Modifier.fillMaxWidth(),
@@ -1061,6 +1071,94 @@ private fun MessageBubble(msg: com.expensetracker.app.ai.AgentMessage, isStreami
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ErrorState(detail: String, onRetry: () -> Unit) {
+    val colors = AppTheme.colors
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.expense.copy(alpha = 0.06f))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_alert_circle),
+                contentDescription = null,
+                tint = colors.expense.copy(alpha = 0.9f),
+                modifier = Modifier.size(15.dp),
+            )
+            Text(
+                text = "Couldn't complete that",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.textPrimary,
+            )
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        Text(
+            text = friendlyError(detail),
+            fontSize = 12.5.sp,
+            lineHeight = 17.sp,
+            color = colors.textMuted,
+            maxLines = 4,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(colors.gold.copy(alpha = 0.12f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onRetry,
+                )
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_refresh),
+                contentDescription = null,
+                tint = colors.gold,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = "Retry",
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.gold,
+            )
+        }
+    }
+}
+
+private fun friendlyError(detail: String): String {
+    val lower = detail.lowercase()
+    return when {
+        "401" in lower || "unauthorized" in lower || "invalid api" in lower ->
+            "The API key was rejected. Check the provider settings and try again."
+        "429" in lower || "rate limit" in lower ->
+            "The provider is rate limiting requests. Wait a moment, then retry."
+        "timeout" in lower || "timed out" in lower ->
+            "The request timed out. Check your connection and retry."
+        "unable to resolve host" in lower || "connect" in lower || "network" in lower ->
+            "No connection to the provider. Check your network and retry."
+        "500" in lower || "502" in lower || "503" in lower ->
+            "The provider had a server error. Retry in a moment."
+        else -> detail.take(220)
     }
 }
 
