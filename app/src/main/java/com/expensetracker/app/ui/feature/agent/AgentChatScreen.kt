@@ -510,7 +510,10 @@ fun AgentChatScreen(
             }
 
             items(messages) { msg ->
-                MessageBubble(msg)
+                MessageBubble(
+                    msg = msg,
+                    isStreaming = isLoading && msg === messages.lastOrNull(),
+                )
             }
 
             if (isLoading) {
@@ -959,7 +962,7 @@ private fun EffortBar(
 }
 
 @Composable
-private fun MessageBubble(msg: com.expensetracker.app.ai.AgentMessage) {
+private fun MessageBubble(msg: com.expensetracker.app.ai.AgentMessage, isStreaming: Boolean) {
     val colors = AppTheme.colors
     val isUser = msg.role == AgentMessageRole.USER
     val bg = if (isUser) colors.gold else colors.cardRaised.copy(alpha = 0.82f)
@@ -985,24 +988,22 @@ private fun MessageBubble(msg: com.expensetracker.app.ai.AgentMessage) {
         } else {
             Column(
                 modifier = Modifier
-                    .wrapContentWidth()
-                    .widthIn(max = 300.dp),
+                    .widthIn(max = 320.dp),
             ) {
-                msg.reasoning?.let { reasoning ->
-                    if (reasoning.isNotBlank()) {
-                        ReasoningSection(reasoning, isStreaming = msg.text.isBlank())
-                    }
+                msg.reasoning?.takeIf { it.isNotBlank() }?.let { reasoning ->
+                    ReasoningSection(
+                        reasoning = reasoning,
+                        isStreaming = isStreaming,
+                        reasoningMillis = msg.reasoningMillis,
+                    )
+                    if (msg.text.isNotBlank()) Spacer(Modifier.height(8.dp))
                 }
 
                 if (msg.text.isNotBlank()) {
                     val segments = remember(msg.text) { splitMarkdownByTables(msg.text) }
                     Column(
                         modifier = Modifier
-                            .wrapContentWidth()
-                            .widthIn(max = 300.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(bg)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .widthIn(max = 320.dp),
                     ) {
                         segments.forEachIndexed { idx, segment ->
                             when (segment) {
@@ -1064,154 +1065,170 @@ private fun MessageBubble(msg: com.expensetracker.app.ai.AgentMessage) {
 }
 
 @Composable
-private fun ReasoningSection(reasoning: String, isStreaming: Boolean) {
+private fun ReasoningSection(reasoning: String, isStreaming: Boolean, reasoningMillis: Long?) {
     var expanded by remember { mutableStateOf(false) }
+    val colors = AppTheme.colors
+    val label = when {
+        isStreaming -> "Thinking"
+        reasoningMillis != null -> "Thought for ${thinkingDuration(reasoningMillis)}"
+        else -> "Thought process"
+    }
+    val transition = rememberInfiniteTransition(label = "reasoningShimmer")
+    val shimmer by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Restart),
+        label = "reasoningShimmerValue",
+    )
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF1A1A2E))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-            ) { expanded = !expanded }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) { expanded = !expanded },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Text(
-                text = if (isStreaming) "Thought process" else "Thought process",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF7C3AED).copy(alpha = 0.7f),
+            Icon(
+                painter = painterResource(R.drawable.ic_brain),
+                contentDescription = null,
+                tint = colors.gold.copy(alpha = if (isStreaming) 0.9f else 0.6f),
+                modifier = Modifier
+                    .size(13.dp)
+                    .graphicsLayer { alpha = if (isStreaming) 0.6f + shimmer * 0.4f else 0.6f },
             )
-            if (isStreaming) {
-                Spacer(Modifier.width(4.dp))
-                val infiniteTransition = rememberInfiniteTransition(label = "think_dot")
-                val dotAlpha by infiniteTransition.animateFloat(
-                    initialValue = 0.2f,
-                    targetValue = 1f,
-                    animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse),
-                    label = "dotAlpha",
-                )
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                style = if (isStreaming) {
+                    TextStyle(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                colors.textMuted.copy(alpha = 0.55f),
+                                colors.goldSoft,
+                                colors.textMuted.copy(alpha = 0.55f),
+                            ),
+                            start = Offset(shimmer * 260f - 90f, 0f),
+                            end = Offset(shimmer * 260f - 90f + 150f, 0f),
+                        ),
+                    )
+                } else {
+                    TextStyle(color = colors.textMuted.copy(alpha = 0.85f))
+                },
+            )
+            Text(
+                text = "›",
+                fontSize = 15.sp,
+                color = colors.textFaint,
+                modifier = Modifier.graphicsLayer { rotationZ = if (expanded) 90f else 0f },
+            )
+        }
+
+        Spacer(Modifier.height(3.dp))
+
+        when {
+            expanded -> {
                 Text(
-                    text = "•",
-                    fontSize = 11.sp,
-                    color = Color(0xFF7C3AED).copy(alpha = dotAlpha),
+                    text = reasoning,
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
+                    color = colors.textSecondary.copy(alpha = 0.8f),
+                    modifier = Modifier.padding(top = 1.dp),
                 )
             }
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = if (expanded) "▼" else "▶",
-                fontSize = 8.sp,
-                color = Color.White.copy(alpha = 0.3f),
-            )
-        }
 
-        Spacer(Modifier.height(4.dp))
-
-        if (expanded) {
-            Text(
-                text = reasoning,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                color = Color.White.copy(alpha = 0.5f),
-            )
-        } else {
-            val previewText = reasoning.takeLast(100).let {
-                val newlineIdx = it.indexOf('\n')
-                if (newlineIdx >= 0 && it.length > 30) it.substring(newlineIdx + 1) else it
-            }.ifBlank { reasoning.take(100) }
-
-            Text(
-                text = previewText.ifBlank { "..." },
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                style = TextStyle(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF7C3AED).copy(alpha = 0.6f),
-                            Color(0xFF7C3AED).copy(alpha = 0.15f),
+            isStreaming -> {
+                val previewText = reasoning
+                    .lineSequence()
+                    .map { it.trim() }
+                    .lastOrNull { it.isNotBlank() }
+                    .orEmpty()
+                val sweep = shimmer * 480f - 180f
+                Text(
+                    text = previewText.ifBlank { "..." },
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp,
+                    maxLines = 1,
+                    modifier = Modifier.padding(top = 1.dp),
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    style = TextStyle(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                colors.textFaint.copy(alpha = 0.55f),
+                                colors.goldSoft.copy(alpha = 0.75f),
+                                colors.textFaint.copy(alpha = 0.55f),
+                            ),
+                            start = Offset(sweep, 0f),
+                            end = Offset(sweep + 260f, 0f),
                         ),
                     ),
-                ),
-            )
+                )
+            }
         }
+    }
+}
+
+private fun thinkingDuration(millis: Long): String {
+    val totalSeconds = (millis / 1000L).coerceAtLeast(1L)
+    return if (totalSeconds < 60L) {
+        "${totalSeconds}s"
+    } else {
+        "${totalSeconds / 60L}m ${totalSeconds % 60L}s"
     }
 }
 
 @Composable
 private fun TypingIndicator() {
+    val colors = AppTheme.colors
     val transition = rememberInfiniteTransition(label = "thinking")
-    val pulse by transition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
-        label = "pulse",
-    )
     val shimmer by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Restart),
         label = "shimmer",
     )
+    val rotation by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(2600), RepeatMode.Restart),
+        label = "rotation",
+    )
+    val sweep = shimmer * 420f - 160f
 
     Row(
-        modifier = Modifier
-            .background(
-                brush = Brush.verticalGradient(
-                    listOf(Color(0xFF2A2738), Color(0xFF1F1B2E)),
-                ),
-                shape = RoundedCornerShape(18.dp),
-            )
-            .border(1.dp, Color(0xFF7C3AED).copy(alpha = 0.15f * pulse), RoundedCornerShape(18.dp))
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+        modifier = Modifier.padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
+        Icon(
+            painter = painterResource(R.drawable.ic_brain),
+            contentDescription = null,
+            tint = colors.gold.copy(alpha = 0.8f),
             modifier = Modifier
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFF7C3AED).copy(alpha = pulse),
-                            Color(0xFF5B21B6).copy(alpha = pulse * 0.5f),
-                        ),
+                .size(16.dp)
+                .graphicsLayer { rotationZ = rotation },
+        )
+        Text(
+            text = "Thinking…",
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+            style = TextStyle(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        colors.textMuted,
+                        colors.goldSoft,
+                        colors.textMuted,
                     ),
+                    start = Offset(sweep, 0f),
+                    end = Offset(sweep + 220f, 0f),
                 ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = pulse * 0.9f),
-                modifier = Modifier.size(13.dp),
-            )
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            repeat(3) { i ->
-                val dotProgress = ((shimmer + i * 0.33f) % 1f)
-                val dotAlpha = when {
-                    dotProgress < 0.2f -> dotProgress / 0.2f
-                    dotProgress < 0.6f -> 1f
-                    else -> 1f - (dotProgress - 0.6f) / 0.4f
-                }
-                Text(
-                    text = ".",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF7C3AED).copy(alpha = dotAlpha * 0.8f),
-                )
-            }
-        }
+            ),
+        )
     }
 }
 

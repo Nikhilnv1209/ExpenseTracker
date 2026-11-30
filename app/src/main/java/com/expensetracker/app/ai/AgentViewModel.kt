@@ -130,11 +130,14 @@ class AgentViewModel @Inject constructor(
 
             var msgAdded = false
             val reasoningBuilder = StringBuilder()
+            var reasoningStartedAt: Long? = null
+            var reasoningEndedAt: Long? = null
 
             val response = financeAgent.chat(
                 userMessage = text,
                 history = history,
                 onReasoning = { delta ->
+                    if (reasoningStartedAt == null) reasoningStartedAt = System.currentTimeMillis()
                     reasoningBuilder.append(delta)
                     if (!msgAdded) {
                         msgAdded = true
@@ -151,6 +154,9 @@ class AgentViewModel @Inject constructor(
                     }
                 },
                 onContent = { partial ->
+                    if (reasoningStartedAt != null && reasoningEndedAt == null) {
+                        reasoningEndedAt = System.currentTimeMillis()
+                    }
                     if (!msgAdded) {
                         msgAdded = true
                         _isLoading.value = false
@@ -173,6 +179,14 @@ class AgentViewModel @Inject constructor(
             }
 
             val finalReasoning = if (reasoningBuilder.isNotEmpty()) reasoningBuilder.toString() else null
+            val reasoningMillis = reasoningStartedAt?.let { started ->
+                ((reasoningEndedAt ?: System.currentTimeMillis()) - started).coerceAtLeast(1_000L)
+            }
+            if (reasoningMillis != null) {
+                _messages.value = _messages.value.toMutableList().also {
+                    it[it.lastIndex] = it[it.lastIndex].copy(reasoningMillis = reasoningMillis)
+                }
+            }
             saveMessage(sessionId, "assistant", response, finalReasoning)
             _isLoading.value = false
         }
@@ -198,6 +212,7 @@ data class AgentMessage(
     val role: AgentMessageRole,
     val text: String,
     val reasoning: String? = null,
+    val reasoningMillis: Long? = null,
 )
 
 enum class AgentMessageRole { USER, MODEL }
