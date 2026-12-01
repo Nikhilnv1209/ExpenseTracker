@@ -34,6 +34,8 @@ class FinanceAgent(context: Context) {
         history: List<Pair<String, String>> = emptyList(),
         onContent: (String) -> Unit = {},
         onReasoning: (String) -> Unit = {},
+        onStepStart: (Int) -> Unit = {},
+        onToolCall: (String, String) -> Unit = { _, _ -> },
     ): String = withContext(Dispatchers.IO) {
         if (!settingsStore.isConfigured()) {
             return@withContext "AI is not enabled. Add your API key in Settings → AI Agent."
@@ -65,6 +67,7 @@ class FinanceAgent(context: Context) {
             val isLastStep = iteration == maxSteps - 1
             val iterStart = System.currentTimeMillis()
             Log.d("AiAgent", "── Iteration ${iteration + 1}/$maxSteps — sending request to API…")
+            onStepStart(iteration)
 
             val completion = client.complete(
                 settings = settingsStore,
@@ -128,6 +131,7 @@ class FinanceAgent(context: Context) {
 
             for (tc in toolCalls) {
                 val toolStart = System.currentTimeMillis()
+                onToolCall(tc.function.name, tc.function.arguments)
                 Log.d("AiAgent", "──── Executing tool: ${tc.function.name}(${tc.function.arguments.take(100)})")
                 val result = executeTool(tc.function.name, tc.function.arguments)
                 Log.d("AiAgent", "──── Tool ${tc.function.name} took ${System.currentTimeMillis() - toolStart}ms, result: ${result.take(120)}")

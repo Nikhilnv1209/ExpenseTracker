@@ -55,7 +55,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -104,6 +103,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -123,6 +123,8 @@ import androidx.compose.ui.platform.LocalDensity
 import com.expensetracker.app.ai.AiSettingsStore
 import com.expensetracker.app.ai.AiClient
 import com.expensetracker.app.ai.AgentMessageRole
+import com.expensetracker.app.ai.AgentStep
+import com.expensetracker.app.ai.AgentStepKind
 import com.expensetracker.app.ai.AgentViewModel
 import com.expensetracker.app.ui.components.GlassCard
 import com.expensetracker.app.ui.components.rememberSheetProgress
@@ -356,16 +358,7 @@ fun AgentChatScreen(
                         cursorBrush = SolidColor(colors.gold),
                         enabled = isEnabled && !isLoading,
                         maxLines = 4,
-                        keyboardOptions = KeyboardOptions.Default.copy(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(
-                            onSend = {
-                                if (isEnabled && !isLoading && input.isNotBlank()) {
-                                    viewModel.sendMessage(input)
-                                    input = ""
-                                    scope.launch { listState.animateScrollToItem(messages.size) }
-                                }
-                            },
-                        ),
+                        keyboardOptions = KeyboardOptions.Default.copy(imeAction = ImeAction.Default),
                         decorationBox = { innerTextField ->
                             Box {
                                 if (input.isBlank()) {
@@ -1000,11 +993,26 @@ private fun MessageBubble(
                 modifier = Modifier
                     .widthIn(max = 320.dp),
             ) {
-                msg.reasoning?.takeIf { it.isNotBlank() }?.let { reasoning ->
-                    ReasoningSection(
-                        reasoning = reasoning,
+                val runSteps = remember(msg.steps, msg.reasoning) {
+                    if (msg.steps.isNotEmpty()) {
+                        msg.steps
+                    } else {
+                        msg.reasoning?.takeIf { it.isNotBlank() }?.let { reasoning ->
+                            listOf(
+                                AgentStep(
+                                    kind = AgentStepKind.THINKING,
+                                    label = "Thinking",
+                                    detail = reasoning,
+                                ),
+                            )
+                        }.orEmpty()
+                    }
+                }
+                if (runSteps.isNotEmpty()) {
+                    RunActivity(
+                        steps = runSteps,
                         isStreaming = isStreaming,
-                        reasoningMillis = msg.reasoningMillis,
+                        totalMillis = msg.reasoningMillis,
                     )
                     if (msg.text.isNotBlank()) Spacer(Modifier.height(8.dp))
                 }
@@ -1163,12 +1171,19 @@ private fun friendlyError(detail: String): String {
 }
 
 @Composable
-private fun ReasoningSection(reasoning: String, isStreaming: Boolean, reasoningMillis: Long?) {
+private fun RunActivity(
+    steps: List<AgentStep>,
+    isStreaming: Boolean,
+    totalMillis: Long?,
+) {
     var expanded by remember { mutableStateOf(false) }
     val colors = AppTheme.colors
+    val toolCount = steps.count { it.kind == AgentStepKind.TOOL }
     val label = when {
         isStreaming -> "Thinking"
-        reasoningMillis != null -> "Thought for ${thinkingDuration(reasoningMillis)}"
+        totalMillis != null && toolCount > 0 ->
+            "Worked for ${thinkingDuration(totalMillis)} · ${steps.size} steps"
+        totalMillis != null -> "Thought for ${thinkingDuration(totalMillis)}"
         else -> "Thought process"
     }
     val transition = rememberInfiniteTransition(label = "reasoningShimmer")
@@ -1179,15 +1194,14 @@ private fun ReasoningSection(reasoning: String, isStreaming: Boolean, reasoningM
         label = "reasoningShimmerValue",
     )
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { expanded = !expanded },
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { expanded = !expanded },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -1227,32 +1241,32 @@ private fun ReasoningSection(reasoning: String, isStreaming: Boolean, reasoningM
             )
         }
 
-        Spacer(Modifier.height(3.dp))
-
-        when {
-            expanded -> {
-                Text(
-                    text = reasoning,
-                    fontSize = 13.5.sp,
-                    lineHeight = 19.sp,
-                    color = colors.textSecondary.copy(alpha = 0.8f),
-                    modifier = Modifier.padding(top = 1.dp),
-                )
+        if (expanded) {
+            Spacer(Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                steps.forEach { step ->
+                    RunStepRow(step)
+                }
             }
-
-            isStreaming -> {
-                val previewText = reasoning
+        } else if (isStreaming) {
+            Spacer(Modifier.height(3.dp))
+            val live = steps.lastOrNull { it.isRunning } ?: steps.lastOrNull()
+            val liveText = when {
+                live == null -> ""
+                live.kind == AgentStepKind.TOOL -> live.label
+                else -> live.detail
                     .lineSequence()
                     .map { it.trim() }
                     .lastOrNull { it.isNotBlank() }
                     .orEmpty()
+            }
+            if (liveText.isNotBlank()) {
                 val sweep = shimmer * 480f - 180f
                 Text(
-                    text = previewText.ifBlank { "..." },
+                    text = liveText,
                     fontSize = 14.sp,
                     lineHeight = 19.sp,
                     maxLines = 1,
-                    modifier = Modifier.padding(top = 1.dp),
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     style = TextStyle(
                         brush = Brush.linearGradient(
@@ -1265,6 +1279,51 @@ private fun ReasoningSection(reasoning: String, isStreaming: Boolean, reasoningM
                             end = Offset(sweep + 260f, 0f),
                         ),
                     ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RunStepRow(step: AgentStep) {
+    val colors = AppTheme.colors
+    when (step.kind) {
+        AgentStepKind.TOOL -> {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_check),
+                    contentDescription = null,
+                    tint = colors.income,
+                    modifier = Modifier.size(12.dp),
+                )
+                Text(
+                    text = step.label,
+                    fontSize = 12.5.sp,
+                    color = colors.textSecondary.copy(alpha = 0.9f),
+                )
+            }
+            if (step.detail.isNotBlank()) {
+                Text(
+                    text = step.detail,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = colors.textFaint,
+                    modifier = Modifier.padding(start = 18.dp, top = 1.dp),
+                )
+            }
+        }
+
+        AgentStepKind.THINKING -> {
+            if (step.detail.isNotBlank()) {
+                Text(
+                    text = step.detail.trim(),
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    color = colors.textSecondary.copy(alpha = 0.72f),
                 )
             }
         }

@@ -159,41 +159,85 @@ class AgentViewModel @Inject constructor(
     ) {
         var msgAdded = false
         val reasoningBuilder = StringBuilder()
-        var reasoningStartedAt: Long? = null
-        var reasoningEndedAt: Long? = null
+        val steps = mutableListOf<AgentStep>()
+        var openThinking = -1
+        var thinkingStart = 0L
+        val startedAt = System.currentTimeMillis()
+
+        fun ensureMessage() {
+            if (!msgAdded) {
+                msgAdded = true
+                _isLoading.value = false
+                _messages.value += AgentMessage(role = AgentMessageRole.MODEL, text = "")
+            }
+        }
+
+        fun publish() {
+            ensureMessage()
+            _messages.value = _messages.value.toMutableList().also {
+                it[it.lastIndex] = it[it.lastIndex].copy(
+                    reasoning = reasoningBuilder.toString().ifBlank { null },
+                    steps = steps.toList(),
+                )
+            }
+        }
+
+        fun closeThinking() {
+            if (openThinking >= 0) {
+                steps[openThinking] = steps[openThinking].copy(
+                    seconds = ((System.currentTimeMillis() - thinkingStart) / 1000L).coerceAtLeast(1L),
+                    isRunning = false,
+                )
+                openThinking = -1
+            }
+        }
 
         val response = try {
             financeAgent.chat(
                 userMessage = text,
                 history = history,
+                onStepStart = {
+                    closeThinking()
+                },
+                onToolCall = { name, args ->
+                    closeThinking()
+                    steps += AgentStep(
+                        kind = AgentStepKind.TOOL,
+                        label = toolLabel(name),
+                        detail = toolDetail(args),
+                    )
+                    Log.d("AiAgent", "run step ${steps.size}: tool $name")
+                    publish()
+                },
                 onReasoning = { delta ->
-                    if (reasoningStartedAt == null) reasoningStartedAt = System.currentTimeMillis()
-                    reasoningBuilder.append(delta)
-                    if (!msgAdded) {
-                        msgAdded = true
-                        _isLoading.value = false
-                        _messages.value += AgentMessage(
-                            role = AgentMessageRole.MODEL,
-                            text = "",
-                            reasoning = reasoningBuilder.toString(),
+                    if (openThinking < 0) {
+                        thinkingStart = System.currentTimeMillis()
+                        steps += AgentStep(
+                            kind = AgentStepKind.THINKING,
+                            label = "Thinking",
+                            detail = "",
+                            isRunning = true,
                         )
-                    } else {
-                        _messages.value = _messages.value.toMutableList().also {
-                            it[it.lastIndex] = it[it.lastIndex].copy(reasoning = reasoningBuilder.toString())
-                        }
+                        openThinking = steps.lastIndex
+                        Log.d("AiAgent", "run step ${steps.size}: thinking segment opened")
+                        if (reasoningBuilder.isNotEmpty()) reasoningBuilder.append("\n\n")
                     }
+                    steps[openThinking] = steps[openThinking].copy(
+                        detail = steps[openThinking].detail + delta,
+                    )
+                    reasoningBuilder.append(delta)
+                    publish()
                 },
                 onContent = { partial ->
-                    if (reasoningStartedAt != null && reasoningEndedAt == null) {
-                        reasoningEndedAt = System.currentTimeMillis()
-                    }
-                    if (!msgAdded) {
-                        msgAdded = true
-                        _isLoading.value = false
-                        _messages.value += AgentMessage(role = AgentMessageRole.MODEL, text = partial)
-                    } else {
+                    if (partial.isNotBlank()) {
+                        if (!msgAdded) {
+                            ensureMessage()
+                        }
                         _messages.value = _messages.value.toMutableList().also {
-                            it[it.lastIndex] = it[it.lastIndex].copy(text = partial)
+                            it[it.lastIndex] = it[it.lastIndex].copy(
+                                text = partial,
+                                steps = steps.toList(),
+                            )
                         }
                     }
                 },
@@ -203,6 +247,7 @@ class AgentViewModel @Inject constructor(
             "AI error: ${e.message ?: "Something went wrong"}"
         }
 
+        closeThinking()
         _isLoading.value = false
 
         if (response.startsWith("AI error:")) {
@@ -222,23 +267,22 @@ class AgentViewModel @Inject constructor(
         pendingPrompt = null
         pendingHistory = null
 
+        val reasoningMillis = (System.currentTimeMillis() - startedAt).coerceAtLeast(1_000L)
+
         if (!msgAdded) {
             _messages.value += AgentMessage(role = AgentMessageRole.MODEL, text = response)
-        } else {
-            _messages.value = _messages.value.toMutableList().also {
-                it[it.lastIndex] = it[it.lastIndex].copy(text = response)
-            }
+        }
+
+        _messages.value = _messages.value.toMutableList().also {
+            it[it.lastIndex] = it[it.lastIndex].copy(
+                text = response,
+                steps = steps.toList(),
+                reasoning = reasoningBuilder.toString().ifBlank { null },
+                reasoningMillis = if (steps.isEmpty()) null else reasoningMillis,
+            )
         }
 
         val finalReasoning = if (reasoningBuilder.isNotEmpty()) reasoningBuilder.toString() else null
-        val reasoningMillis = reasoningStartedAt?.let { started ->
-            ((reasoningEndedAt ?: System.currentTimeMillis()) - started).coerceAtLeast(1_000L)
-        }
-        if (reasoningMillis != null) {
-            _messages.value = _messages.value.toMutableList().also {
-                it[it.lastIndex] = it[it.lastIndex].copy(reasoningMillis = reasoningMillis)
-            }
-        }
         saveMessage(sessionId, "assistant", response, finalReasoning)
     }
 
@@ -258,12 +302,45 @@ class AgentViewModel @Inject constructor(
     }
 }
 
+private fun toolLabel(name: String): String = when (name) {
+    "get_transactions" -> "Searched transactions"
+    "get_spending_summary" -> "Checked spending summary"
+    "get_category_breakdown" -> "Broke down categories"
+    "set_category" -> "Updated a category"
+    "set_alias" -> "Renamed a merchant"
+    "set_note" -> "Added a note"
+    "exclude_transaction" -> "Excluded a transaction"
+    "delete_transaction" -> "Deleted a transaction"
+    "add_ignored_sender" -> "Ignored a sender"
+    else -> name.replace('_', ' ')
+}
+
+private fun toolDetail(args: String): String = args
+    .trim()
+    .removePrefix("{")
+    .removeSuffix("}")
+    .replace("\"", "")
+    .replace(":", " ")
+    .replace(",", " · ")
+    .take(90)
+
+enum class AgentStepKind { THINKING, TOOL }
+
+data class AgentStep(
+    val kind: AgentStepKind,
+    val label: String,
+    val detail: String = "",
+    val seconds: Long? = null,
+    val isRunning: Boolean = false,
+)
+
 data class AgentMessage(
     val role: AgentMessageRole,
     val text: String,
     val reasoning: String? = null,
     val reasoningMillis: Long? = null,
     val isError: Boolean = false,
+    val steps: List<AgentStep> = emptyList(),
 )
 
 enum class AgentMessageRole { USER, MODEL }

@@ -146,7 +146,7 @@ class AiClient {
                             val chunk = json.decodeFromString(StreamChunk.serializer(), data)
                             val delta = chunk.choices.firstOrNull()?.delta ?: continue
 
-                            delta.content?.let {
+                            delta.content?.takeIf { it.isNotEmpty() }?.let {
                                 contentBuilder.append(it)
                                 onContentDelta(it)
                             }
