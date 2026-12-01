@@ -36,6 +36,7 @@ class FinanceAgent(context: Context) {
         onReasoning: (String) -> Unit = {},
         onStepStart: (Int) -> Unit = {},
         onToolCall: (String, String) -> Unit = { _, _ -> },
+        shouldStop: () -> Boolean = { false },
     ): String = withContext(Dispatchers.IO) {
         if (!settingsStore.isConfigured()) {
             return@withContext "AI is not enabled. Add your API key in Settings → AI Agent."
@@ -64,6 +65,10 @@ class FinanceAgent(context: Context) {
         val maxSteps = 20
 
         repeat(maxSteps) { iteration ->
+            if (shouldStop()) {
+                Log.d("AiAgent", "chat() stopped by user before iteration ${iteration + 1}")
+                return@withContext contentAccumulator.toString()
+            }
             val isLastStep = iteration == maxSteps - 1
             val iterStart = System.currentTimeMillis()
             Log.d("AiAgent", "── Iteration ${iteration + 1}/$maxSteps — sending request to API…")
@@ -82,9 +87,15 @@ class FinanceAgent(context: Context) {
                 onReasoningDelta = { delta ->
                     onReasoning(delta)
                 },
+                shouldStop = shouldStop,
             )
 
             Log.d("AiAgent", "── Iteration ${iteration + 1} API call took ${System.currentTimeMillis() - iterStart}ms")
+
+            if (shouldStop()) {
+                Log.d("AiAgent", "chat() stopped by user mid-iteration")
+                return@withContext contentAccumulator.toString()
+            }
 
             if (completion.error != null) {
                 Log.d("AiAgent", "chat() error: ${completion.error}")

@@ -39,6 +39,9 @@ class AgentViewModel @Inject constructor(
     private var pendingPrompt: String? = null
     private var pendingHistory: List<Pair<String, String>>? = null
 
+    @Volatile
+    private var stopRequested = false
+
     init {
         loadSessions()
     }
@@ -118,6 +121,7 @@ class AgentViewModel @Inject constructor(
     fun sendMessage(text: String) {
         if (text.isBlank()) return
 
+        stopRequested = false
         val history = historySnapshot()
 
         _messages.value += AgentMessage(role = AgentMessageRole.USER, text = text)
@@ -137,12 +141,23 @@ class AgentViewModel @Inject constructor(
         val prompt = pendingPrompt ?: return
         val history = pendingHistory ?: return
 
+        stopRequested = false
         _messages.value = _messages.value.filterNot { it.isError }
         _isLoading.value = true
 
         viewModelScope.launch {
             val sessionId = _currentSessionId.value ?: ensureSessionId(prompt)
             generate(sessionId, prompt, history)
+        }
+    }
+
+    fun stop() {
+        if (!_isLoading.value && _messages.value.none { it.isRunning }) return
+        stopRequested = true
+        _isLoading.value = false
+        _messages.value = _messages.value.toMutableList().also { list ->
+            val idx = list.indexOfLast { it.isRunning }
+            if (idx >= 0) list[idx] = list[idx].copy(isRunning = false)
         }
     }
 
@@ -168,7 +183,11 @@ class AgentViewModel @Inject constructor(
             if (!msgAdded) {
                 msgAdded = true
                 _isLoading.value = false
-                _messages.value += AgentMessage(role = AgentMessageRole.MODEL, text = "")
+                _messages.value += AgentMessage(
+                    role = AgentMessageRole.MODEL,
+                    text = "",
+                    isRunning = true,
+                )
             }
         }
 
@@ -241,6 +260,7 @@ class AgentViewModel @Inject constructor(
                         }
                     }
                 },
+                shouldStop = { stopRequested },
             )
         } catch (e: Exception) {
             Log.d("AiAgent", "chat() threw: ${e.message}")
@@ -250,13 +270,34 @@ class AgentViewModel @Inject constructor(
         closeThinking()
         _isLoading.value = false
 
+        if (stopRequested) {
+            stopRequested = false
+            _messages.value = _messages.value.toMutableList().also { list ->
+                val idx = list.indexOfLast { it.role == AgentMessageRole.MODEL }
+                if (idx >= 0) {
+                    if (list[idx].text.isBlank() && list[idx].reasoning.isNullOrBlank()) {
+                        list.removeAt(idx)
+                    } else {
+                        list[idx] = list[idx].copy(isRunning = false)
+                    }
+                }
+            }
+            pendingPrompt = null
+            pendingHistory = null
+            return
+        }
+
         if (response.startsWith("AI error:")) {
             val detail = response.removePrefix("AI error:").trim().ifBlank { "Something went wrong" }
             if (!msgAdded) {
                 _messages.value += AgentMessage(role = AgentMessageRole.MODEL, text = detail, isError = true)
             } else {
                 _messages.value = _messages.value.toMutableList().also {
-                    it[it.lastIndex] = it[it.lastIndex].copy(text = detail, isError = true)
+                    it[it.lastIndex] = it[it.lastIndex].copy(
+                        text = detail,
+                        isError = true,
+                        isRunning = false,
+                    )
                 }
             }
             pendingPrompt = text
@@ -279,6 +320,7 @@ class AgentViewModel @Inject constructor(
                 steps = steps.toList(),
                 reasoning = reasoningBuilder.toString().ifBlank { null },
                 reasoningMillis = if (steps.isEmpty()) null else reasoningMillis,
+                isRunning = false,
             )
         }
 
@@ -340,6 +382,7 @@ data class AgentMessage(
     val reasoning: String? = null,
     val reasoningMillis: Long? = null,
     val isError: Boolean = false,
+    val isRunning: Boolean = false,
     val steps: List<AgentStep> = emptyList(),
 )
 

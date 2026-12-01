@@ -53,6 +53,7 @@ class AiClient {
         tools: List<ToolFunctionDef>? = null,
         onContentDelta: (String) -> Unit = {},
         onReasoningDelta: (String) -> Unit = {},
+        shouldStop: () -> Boolean = { false },
     ): AiCompletion = withContext(Dispatchers.IO) {
         val baseUrl = settings.baseUrl.trim().removeSuffix("/")
         val apiKey = settings.apiKey.trim()
@@ -131,6 +132,7 @@ class AiClient {
 
                 reader.use { r ->
                     while (true) {
+                        if (shouldStop()) break
                         val line = r.readLine() ?: break
                         if (!line.startsWith("data: ")) continue
                         val data = line.removePrefix("data: ").trim()

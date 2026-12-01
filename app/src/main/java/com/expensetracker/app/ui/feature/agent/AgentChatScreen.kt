@@ -158,6 +158,7 @@ fun AgentChatScreen(
 
     val messages by viewModel.messages.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
+    val isRunning = isLoading || messages.any { it.isRunning }
     val sessions by viewModel.sessions.collectAsState()
     val currentSessionId by viewModel.currentSessionId.collectAsState()
     var input by remember { mutableStateOf("") }
@@ -419,14 +420,25 @@ fun AgentChatScreen(
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
-                                .alpha(if (isEnabled && !isLoading && input.isNotBlank()) 1f else 0.48f)
-                                .background(Brush.linearGradient(listOf(colors.gold, colors.gold.copy(alpha = 0.78f))), CircleShape)
+                                .alpha(if (isRunning || (isEnabled && !isLoading && input.isNotBlank())) 1f else 0.48f)
+                                .then(
+                                    if (isRunning) {
+                                        Modifier.background(colors.expense.copy(alpha = 0.16f), CircleShape)
+                                    } else {
+                                        Modifier.background(
+                                            Brush.linearGradient(listOf(colors.gold, colors.gold.copy(alpha = 0.78f))),
+                                            CircleShape,
+                                        )
+                                    },
+                                )
                                 .clickable(
-                                    enabled = isEnabled && !isLoading && input.isNotBlank(),
+                                    enabled = isRunning || (isEnabled && !isLoading && input.isNotBlank()),
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                     onClick = {
-                                        if (input.isNotBlank()) {
+                                        if (isRunning) {
+                                            viewModel.stop()
+                                        } else if (input.isNotBlank()) {
                                             viewModel.sendMessage(input)
                                             input = ""
                                             scope.launch { listState.animateScrollToItem(messages.size) }
@@ -436,9 +448,9 @@ fun AgentChatScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_arrow_up),
-                                contentDescription = "Send",
-                                tint = colors.canvas,
+                                painter = painterResource(if (isRunning) R.drawable.ic_stop else R.drawable.ic_arrow_up),
+                                contentDescription = if (isRunning) "Stop" else "Send",
+                                tint = if (isRunning) colors.expense else colors.canvas,
                                 modifier = Modifier.size(17.dp),
                             )
                         }
@@ -505,7 +517,7 @@ fun AgentChatScreen(
             items(messages) { msg ->
                 MessageBubble(
                     msg = msg,
-                    isStreaming = isLoading && msg === messages.lastOrNull(),
+                    isStreaming = msg.isRunning,
                     onRetry = viewModel::retryLast,
                 )
             }
@@ -1184,7 +1196,7 @@ private fun RunActivity(
         totalMillis != null && toolCount > 0 ->
             "Worked for ${thinkingDuration(totalMillis)} · ${steps.size} steps"
         totalMillis != null -> "Thought for ${thinkingDuration(totalMillis)}"
-        else -> "Thought process"
+        else -> "Thinking"
     }
     val transition = rememberInfiniteTransition(label = "reasoningShimmer")
     val shimmer by transition.animateFloat(
@@ -1249,40 +1261,49 @@ private fun RunActivity(
                 }
             }
         } else if (isStreaming) {
-            Spacer(Modifier.height(3.dp))
-            val live = steps.lastOrNull { it.isRunning } ?: steps.lastOrNull()
-            val liveText = when {
-                live == null -> ""
-                live.kind == AgentStepKind.TOOL -> live.label
-                else -> live.detail
-                    .lineSequence()
-                    .map { it.trim() }
-                    .lastOrNull { it.isNotBlank() }
-                    .orEmpty()
-            }
-            if (liveText.isNotBlank()) {
-                val sweep = shimmer * 480f - 180f
+            Spacer(Modifier.height(6.dp))
+            val live = steps.lastOrNull { it.isRunning }
+            val labelText = if (live?.kind == AgentStepKind.TOOL) live.label else null
+            if (labelText != null) {
                 Text(
-                    text = liveText,
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    style = TextStyle(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                colors.textFaint.copy(alpha = 0.55f),
-                                colors.goldSoft.copy(alpha = 0.75f),
-                                colors.textFaint.copy(alpha = 0.55f),
-                            ),
-                            start = Offset(sweep, 0f),
-                            end = Offset(sweep + 260f, 0f),
-                        ),
-                    ),
+                    text = "$labelText…",
+                    fontSize = 12.5.sp,
+                    color = colors.textFaint,
                 )
+                Spacer(Modifier.height(4.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ShimmerLine(fraction = 0.92f, progress = shimmer)
+                ShimmerLine(fraction = 0.58f, progress = (shimmer + 0.35f) % 1f)
             }
         }
     }
+}
+
+@Composable
+private fun ShimmerLine(fraction: Float, progress: Float) {
+    val colors = AppTheme.colors
+    val density = LocalDensity.current
+    val widthPx = with(density) { 320.dp.toPx() }
+    val bandPx = with(density) { 150.dp.toPx() }
+    val start = -bandPx + (widthPx + bandPx) * progress
+    Box(
+        modifier = Modifier
+            .fillMaxWidth(fraction)
+            .height(10.dp)
+            .clip(RoundedCornerShape(5.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        colors.textFaint.copy(alpha = 0.18f),
+                        colors.goldSoft.copy(alpha = 0.5f),
+                        colors.textFaint.copy(alpha = 0.18f),
+                    ),
+                    start = Offset(start, 0f),
+                    end = Offset(start + bandPx, 0f),
+                ),
+            ),
+    )
 }
 
 @Composable
