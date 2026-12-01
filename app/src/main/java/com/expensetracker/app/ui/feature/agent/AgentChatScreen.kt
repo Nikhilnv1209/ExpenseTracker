@@ -523,7 +523,7 @@ fun AgentChatScreen(
             }
 
             if (isLoading) {
-                item { TypingIndicator() }
+                item { RunActivity(steps = emptyList(), isStreaming = true, totalMillis = null) }
             }
 
             item { Spacer(Modifier.height(8.dp)) }
@@ -1230,16 +1230,10 @@ private fun RunActivity(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 style = if (isStreaming) {
-                    TextStyle(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                colors.textMuted.copy(alpha = 0.55f),
-                                colors.goldSoft,
-                                colors.textMuted.copy(alpha = 0.55f),
-                            ),
-                            start = Offset(shimmer * 260f - 90f, 0f),
-                            end = Offset(shimmer * 260f - 90f + 150f, 0f),
-                        ),
+                    thinkingShimmerStyle(
+                        progress = shimmer,
+                        base = colors.textMuted.copy(alpha = 0.55f),
+                        highlight = colors.goldSoft,
                     )
                 } else {
                     TextStyle(color = colors.textMuted.copy(alpha = 0.85f))
@@ -1261,48 +1255,58 @@ private fun RunActivity(
                 }
             }
         } else if (isStreaming) {
-            Spacer(Modifier.height(6.dp))
             val live = steps.lastOrNull { it.isRunning }
-            val labelText = if (live?.kind == AgentStepKind.TOOL) live.label else null
-            if (labelText != null) {
+            val toolLine = if (live?.kind == AgentStepKind.TOOL) live.label else null
+            val detail = when (live?.kind) {
+                AgentStepKind.THINKING -> live.detail
+                else -> steps.lastOrNull { it.kind == AgentStepKind.THINKING }?.detail
+            }.orEmpty()
+            val liveLines = detail
+                .lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .toList()
+                .takeLast(2)
+
+            Spacer(Modifier.height(6.dp))
+
+            if (toolLine != null) {
                 Text(
-                    text = "$labelText…",
-                    fontSize = 12.5.sp,
+                    text = toolLine,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
                     color = colors.textFaint,
                 )
                 Spacer(Modifier.height(4.dp))
             }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ShimmerLine(fraction = 0.92f, progress = shimmer)
-                ShimmerLine(fraction = 0.58f, progress = (shimmer + 0.35f) % 1f)
+
+            liveLines.forEachIndexed { index, line ->
+                if (index > 0) Spacer(Modifier.height(4.dp))
+                Text(
+                    text = line,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = colors.textFaint.copy(alpha = 0.3f),
+                )
             }
         }
     }
 }
 
-@Composable
-private fun ShimmerLine(fraction: Float, progress: Float) {
-    val colors = AppTheme.colors
-    val density = LocalDensity.current
-    val widthPx = with(density) { 320.dp.toPx() }
-    val bandPx = with(density) { 150.dp.toPx() }
-    val start = -bandPx + (widthPx + bandPx) * progress
-    Box(
-        modifier = Modifier
-            .fillMaxWidth(fraction)
-            .height(10.dp)
-            .clip(RoundedCornerShape(5.dp))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        colors.textFaint.copy(alpha = 0.18f),
-                        colors.goldSoft.copy(alpha = 0.5f),
-                        colors.textFaint.copy(alpha = 0.18f),
-                    ),
-                    start = Offset(start, 0f),
-                    end = Offset(start + bandPx, 0f),
-                ),
-            ),
+private fun thinkingShimmerStyle(
+    progress: Float,
+    base: Color,
+    highlight: Color,
+    delay: Float = 0f,
+): TextStyle {
+    val sweep = (progress + delay) % 1f
+    val start = -170f + sweep * 520f
+    return TextStyle(
+        brush = Brush.linearGradient(
+            colors = listOf(base, highlight, base),
+            start = Offset(start, 0f),
+            end = Offset(start + 220f, 0f),
+        ),
     )
 }
 
@@ -1342,7 +1346,7 @@ private fun RunStepRow(step: AgentStep) {
             if (step.detail.isNotBlank()) {
                 Text(
                     text = step.detail.trim(),
-                    fontSize = 12.5.sp,
+                    fontSize = 13.sp,
                     lineHeight = 18.sp,
                     color = colors.textSecondary.copy(alpha = 0.72f),
                 )
@@ -1357,56 +1361,6 @@ private fun thinkingDuration(millis: Long): String {
         "${totalSeconds}s"
     } else {
         "${totalSeconds / 60L}m ${totalSeconds % 60L}s"
-    }
-}
-
-@Composable
-private fun TypingIndicator() {
-    val colors = AppTheme.colors
-    val transition = rememberInfiniteTransition(label = "thinking")
-    val shimmer by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Restart),
-        label = "shimmer",
-    )
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(2600), RepeatMode.Restart),
-        label = "rotation",
-    )
-    val sweep = shimmer * 420f - 160f
-
-    Row(
-        modifier = Modifier.padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_brain),
-            contentDescription = null,
-            tint = colors.gold.copy(alpha = 0.8f),
-            modifier = Modifier
-                .size(16.dp)
-                .graphicsLayer { rotationZ = rotation },
-        )
-        Text(
-            text = "Thinking…",
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
-            style = TextStyle(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        colors.textMuted,
-                        colors.goldSoft,
-                        colors.textMuted,
-                    ),
-                    start = Offset(sweep, 0f),
-                    end = Offset(sweep + 220f, 0f),
-                ),
-            ),
-        )
     }
 }
 
