@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.expensetracker.app.ui.theme.AppTheme
 
 enum class TableAlign { LEFT, CENTER, RIGHT }
 
@@ -116,7 +117,6 @@ private fun TableAlign.toTextAlign(): TextAlign = when (this) {
     TableAlign.CENTER -> TextAlign.Center
     TableAlign.RIGHT -> TextAlign.End
 }
-
 @Composable
 fun MarkdownTable(
     headers: List<String>,
@@ -124,78 +124,91 @@ fun MarkdownTable(
     alignments: List<TableAlign>,
     modifier: Modifier = Modifier,
 ) {
+    val colors = AppTheme.colors
     val columnCount = headers.size
     val headerStyle = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = Color.White.copy(alpha = 0.95f),
+        fontSize = 12.5.sp,
+        lineHeight = 17.sp,
+        fontWeight = FontWeight.Medium,
+        color = colors.textMuted,
     )
     val cellStyle = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        color = Color.White.copy(alpha = 0.85f),
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+        color = colors.textPrimary.copy(alpha = 0.92f),
     )
-    val rowDivider = Color.White.copy(alpha = 0.06f)
+
+    val showHeader = headers.firstOrNull()?.isNotBlank() == true && headers.any { it.isNotBlank() }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF15121F)),
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.card.copy(alpha = 0.55f))
+            .padding(vertical = 6.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-        ) {
-            headers.forEachIndexed { idx, cell ->
-                Text(
-                    text = cell,
-                    style = headerStyle,
-                    textAlign = alignments.getOrNull(idx)?.toTextAlign() ?: TextAlign.Start,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(Color.White.copy(alpha = 0.12f)),
-        )
-
-        rows.forEachIndexed { rowIdx, row ->
+        if (showHeader) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                    .padding(horizontal = 8.dp),
             ) {
-                (0 until columnCount).forEach { colIdx ->
+                headers.forEachIndexed { idx, cell ->
                     Text(
-                        text = row.getOrNull(colIdx) ?: "",
-                        style = cellStyle,
-                        textAlign = alignments.getOrNull(colIdx)?.toTextAlign() ?: TextAlign.Start,
+                        text = emphasis(cell, colors.textMuted),
+                        style = headerStyle,
+                        textAlign = alignments.getOrNull(idx)?.toTextAlign() ?: TextAlign.Start,
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        maxLines = 2,
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            if (rowIdx < rows.lastIndex) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(rowDivider),
+        }
+
+        rows.forEach { row ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+            ) {
+                (0 until columnCount).forEach { colIdx ->
+                    Text(
+                        text = emphasis(row.getOrNull(colIdx) ?: "", colors.textPrimary),
+                        style = cellStyle,
+                        textAlign = alignments.getOrNull(colIdx)?.toTextAlign() ?: TextAlign.Start,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Renders inline **bold** spans without showing the asterisks. */
+@Composable
+private fun emphasis(text: String, baseColor: Color): androidx.compose.ui.text.AnnotatedString {
+    val parts = text.split("**")
+    return androidx.compose.ui.text.buildAnnotatedString {
+        parts.forEachIndexed { index, part ->
+            if (part.isEmpty()) return@forEachIndexed
+            if (index % 2 == 1) {
+                pushStyle(
+                    androidx.compose.ui.text.SpanStyle(
+                        fontWeight = FontWeight.SemiBold,
+                        color = baseColor,
+                    ),
                 )
+                append(part)
+                pop()
+            } else {
+                append(part)
             }
         }
     }

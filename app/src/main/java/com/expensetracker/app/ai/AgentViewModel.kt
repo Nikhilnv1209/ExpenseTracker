@@ -83,6 +83,9 @@ class AgentViewModel @Inject constructor(
 
     fun resumeLastSession() {
         if (_isLoading.value || _messages.value.isNotEmpty() || _currentSessionId.value != null) return
+        // Only restore the previous conversation when navigating back inside the
+        // same foreground session. A fresh app launch starts with a new chat.
+        if (!AgentSessionPolicy.shouldResumeOnOpen()) return
         viewModelScope.launch {
             val latest = chatSessionDao.getAll().firstOrNull() ?: return@launch
             loadSession(latest.id)
@@ -436,3 +439,23 @@ data class AgentMessage(
 )
 
 enum class AgentMessageRole { USER, MODEL }
+
+/**
+ * Decides whether opening the Agent should restore the last chat. The first
+ * open after the app enters the foreground starts fresh; navigating away and
+ * back within the same session resumes the conversation.
+ */
+object AgentSessionPolicy {
+    @Volatile
+    private var openedSinceForeground = false
+
+    fun onAppForeground() {
+        openedSinceForeground = false
+    }
+
+    fun shouldResumeOnOpen(): Boolean {
+        val resume = openedSinceForeground
+        openedSinceForeground = true
+        return resume
+    }
+}

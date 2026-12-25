@@ -54,6 +54,11 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission(),
     ) { }
 
+    override fun onStart() {
+        super.onStart()
+        com.expensetracker.app.ai.AgentSessionPolicy.onAppForeground()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingTransactionId.value = intent.notificationTransactionId()
