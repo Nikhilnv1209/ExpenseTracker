@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Sms
@@ -105,6 +106,7 @@ fun SettingsScreen(
     onCategoryRules: () -> Unit,
     onReminders: () -> Unit,
     onOpenAgent: () -> Unit,
+    onOpenLocalModels: () -> Unit = {},
     onSheetOpenChange: (Boolean) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -314,6 +316,11 @@ fun SettingsScreen(
                         icon = Icons.Rounded.Block,
                         title = "Ignored Senders",
                         onClick = onIgnoredSenders,
+                    )
+                    SettingsRow(
+                        icon = Icons.Rounded.Memory,
+                        title = "Local Models",
+                        onClick = onOpenLocalModels,
                     )
                 }
 

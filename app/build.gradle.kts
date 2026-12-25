@@ -11,7 +11,7 @@ plugins {
 
 android {
     namespace = "com.expensetracker.app"
-    compileSdk = 36
+    compileSdk = 37
 
     val keystorePropertiesFile = rootProject.file("keystore.properties")
     val keystoreProperties = Properties().apply {
@@ -31,12 +31,17 @@ android {
 
     defaultConfig {
         applicationId = "com.expensetracker.app"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            // llama.cpp native libraries: ship the 64-bit ARM build used by phones.
+            abiFilters += "arm64-v8a"
+        }
     }
 
     buildTypes {
@@ -97,6 +102,9 @@ dependencies {
 
     implementation("com.mikepenz:multiplatform-markdown-renderer-m3-android:0.28.0")
     implementation("com.mikepenz:multiplatform-markdown-renderer-coil3-android:0.28.0")
+
+    // On-device GGUF inference via llama.cpp
+    implementation("com.llamatik:library:1.10.1")
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

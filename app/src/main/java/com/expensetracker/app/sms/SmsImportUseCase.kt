@@ -1,6 +1,10 @@
 package com.expensetracker.app.sms
 
+import android.content.Context
 import android.util.Log
+import com.expensetracker.app.ai.AiSettingsStore
+import com.expensetracker.app.ai.LocalLlmEngine
+import com.expensetracker.app.ai.LocalModelStore
 import com.expensetracker.app.data.local.AccountDao
 import com.expensetracker.app.data.local.AliasDao
 import com.expensetracker.app.data.local.CategoryRuleDao
@@ -21,6 +25,7 @@ class SmsImportUseCase @Inject constructor(
     private val ignoredSenderDao: IgnoredSenderDao,
     private val categoryRuleDao: CategoryRuleDao,
     private val accountDao: AccountDao,
+    private val context: Context,
 ) {
 
     suspend fun importTransactions(): SmsImportResult {
@@ -31,7 +36,34 @@ class SmsImportUseCase @Inject constructor(
         val aliases = aliasDao.getAll().associate { it.originalTitle to it.alias }
         val ignoredSenders = ignoredSenderDao.getAll().map { it.sender.lowercase() }.toSet()
 
-        val parsed = messages.mapNotNull { BankSmsParser.parse(it) }
+        val settings = AiSettingsStore(context)
+        val useLocal = settings.localSmsParsing && LocalModelStore.isDownloaded(context)
+        Log.d("SmsImportUseCase", "Parsing with useLocal=$useLocal")
+
+        val parsed = try {
+            messages.mapNotNull { message ->
+                if (useLocal && transactionDao.findByRawSms(message.body) != null) {
+                    // Already imported: skip the model so a repeat import stays fast.
+                    return@mapNotNull null
+                }
+                if (useLocal) {
+                    val local = LocalSmsParser.parse(context, message)
+                    when (local) {
+                        is LocalParseOutcome.Parsed -> local.transaction
+                        else -> {
+                            if (local is LocalParseOutcome.Failed) {
+                                Log.d("SmsImportUseCase", "local parse failed (${local.reason}); regex fallback")
+                            }
+                            BankSmsParser.parse(message)
+                        }
+                    }
+                } else {
+                    BankSmsParser.parse(message)
+                }
+            }
+        } finally {
+            if (useLocal) LocalLlmEngine.scheduleIdleUnload(120_000L)
+        }
         Log.d("SmsImportUseCase", "Parsed ${parsed.size} transactions")
 
         var imported = 0

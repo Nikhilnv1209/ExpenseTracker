@@ -10,6 +10,8 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,11 +54,14 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +86,13 @@ import androidx.compose.ui.platform.LocalContext
 import com.expensetracker.app.ai.AiClient
 import com.expensetracker.app.ai.AiSettingsStore
 import com.expensetracker.app.ai.ConnectionTestResult
+import com.expensetracker.app.ai.LocalLlmEngine
+import com.expensetracker.app.ai.LocalModelStore
+import com.expensetracker.app.sms.LocalParseOutcome
+import com.expensetracker.app.sms.LocalSmsParser
+import com.expensetracker.app.sms.SmsMessage
+import com.expensetracker.app.sms.TransactionType
+import java.time.LocalDate
 import com.expensetracker.app.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 
@@ -98,7 +110,7 @@ private val providerPresets = listOf(
 )
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 fun AiAgentSettingsScreen(
     onBack: () -> Unit,
     onSaved: () -> Unit = {},
@@ -111,8 +123,14 @@ fun AiAgentSettingsScreen(
 
     var enabled by remember { mutableStateOf(store.isEnabled) }
     var provider by remember {
+        val saved = store.provider
         mutableStateOf(
-            store.provider.takeIf { saved -> providerPresets.any { it.id == saved } } ?: "openai",
+            when {
+                saved == AiSettingsStore.PROVIDER_LOCAL -> "local"
+                saved == "custom" -> "custom"
+                providerPresets.any { it.id == saved } -> saved
+                else -> "openai"
+            },
         )
     }
     var baseUrl by remember { mutableStateOf(store.baseUrl) }
@@ -125,14 +143,24 @@ fun AiAgentSettingsScreen(
     var showKey by remember { mutableStateOf(false) }
     var responseStreaming by remember { mutableStateOf(store.responseStreaming) }
     var toolsEnabled by remember { mutableStateOf(store.toolsEnabled) }
+    var localSmsParsing by remember { mutableStateOf(store.localSmsParsing) }
     var testResult by remember { mutableStateOf<ConnectionTestResult?>(null) }
     var testing by remember { mutableStateOf(false) }
     var showResetConfirmation by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
     var resetNotice by remember { mutableStateOf(false) }
     var enabledTouched by remember { mutableStateOf(false) }
-    val hasProviderConfiguration = baseUrl.isNotBlank() && model.isNotBlank() &&
-        (apiKey.isNotBlank() || provider == "ollama")
+    val downloadState by LocalModelStore.state.collectAsState()
+    var localDownloaded by remember { mutableStateOf(LocalModelStore.isDownloaded(context)) }
+    LaunchedEffect(downloadState.downloading, downloadState.progress) {
+        localDownloaded = LocalModelStore.isDownloaded(context)
+    }
+    val hasProviderConfiguration = if (provider == "local") {
+        localDownloaded
+    } else {
+        baseUrl.isNotBlank() && model.isNotBlank() &&
+            (apiKey.isNotBlank() || provider == "ollama")
+    }
     val configured = enabled && hasProviderConfiguration
 
     BackHandler(onBack = onBack)
@@ -170,12 +198,18 @@ fun AiAgentSettingsScreen(
                     onClick = {
                             val shouldEnable = if (enabledTouched) enabled else enabled || hasProviderConfiguration
                             store.isEnabled = shouldEnable
-                            store.provider = provider
-                            store.baseUrl = baseUrl.trim()
-                            store.model = model.trim()
-                            store.apiKey = apiKey
+                            if (provider == "local") {
+                                store.provider = AiSettingsStore.PROVIDER_LOCAL
+                                store.model = LocalModelStore.MODEL_ID
+                            } else {
+                                store.provider = provider
+                                store.baseUrl = baseUrl.trim()
+                                store.model = model.trim()
+                                store.apiKey = apiKey
+                            }
                             store.responseStreaming = responseStreaming
                             store.toolsEnabled = toolsEnabled
+                            store.localSmsParsing = localSmsParsing
                             enabled = shouldEnable
                             saved = true
                             resetNotice = false
@@ -198,8 +232,8 @@ fun AiAgentSettingsScreen(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         if (saved) "Saved securely" else "Save configuration",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
                         letterSpacing = 0.sp,
                     )
                 }
@@ -207,7 +241,7 @@ fun AiAgentSettingsScreen(
                     onClick = { showResetConfirmation = true },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    Text("Reset to factory defaults", color = colors.textMuted, fontSize = 12.sp)
+                    Text("Reset to factory defaults", color = colors.textMuted, fontSize = 12.5.sp)
                 }
             }
         },
@@ -232,7 +266,7 @@ fun AiAgentSettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("Enable AI Agent", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Enable AI Agent", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                             StatusPill(
                                 label = when {
                                     configured -> "Ready"
@@ -261,9 +295,10 @@ fun AiAgentSettingsScreen(
                     Spacer(Modifier.height(16.dp))
                     FieldLabel("Quick Presets")
                     Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         providerPresets.forEach { preset ->
                             PresetChip(
@@ -289,8 +324,31 @@ fun AiAgentSettingsScreen(
                             selected = provider == "custom",
                             onClick = { provider = "custom"; saved = false },
                         )
+                        PresetChip(
+                            label = "On-device",
+                            selected = provider == "local",
+                            onClick = {
+                                provider = "local"
+                                model = LocalModelStore.MODEL_ID
+                                modelMenuExpanded = false
+                                testResult = null
+                                saved = false
+                            },
+                        )
                     }
                     Spacer(Modifier.height(16.dp))
+                    if (provider == "local") {
+                        LocalModelSection(
+                            state = downloadState,
+                            downloaded = localDownloaded,
+                            onDownload = { LocalModelStore.startDownload(context) },
+                            onCancel = { LocalModelStore.cancel() },
+                            onDelete = {
+                                LocalModelStore.delete(context)
+                                localDownloaded = false
+                            },
+                        )
+                    } else {
                     FieldLabel("Base URL")
                     Spacer(Modifier.height(4.dp))
                     FieldHint("API endpoint for your provider, such as OpenAI or a local Ollama server.")
@@ -380,7 +438,7 @@ fun AiAgentSettingsScreen(
                             Text(
                                 if (availableModels.isEmpty()) "Load models" else "Refresh",
                                 color = colors.gold,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -392,8 +450,7 @@ fun AiAgentSettingsScreen(
                                 .fillMaxWidth()
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF121210))
-                                .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(12.dp))
+                                .background(colors.cardRaised.copy(alpha = 0.5f))
                                 .clickable(
                                     enabled = availableModels.isNotEmpty(),
                                     role = Role.Button,
@@ -410,7 +467,7 @@ fun AiAgentSettingsScreen(
                                 },
                                 modifier = Modifier.weight(1f),
                                 color = if (model.isBlank()) colors.textMuted else colors.textPrimary,
-                                fontSize = 12.sp,
+                                fontSize = 13.sp,
                                 fontFamily = FontFamily.Monospace,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -446,8 +503,8 @@ fun AiAgentSettingsScreen(
                         modelLoadError != null -> Text(
                             modelLoadError.orEmpty(),
                             color = colors.expense,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
                         )
                         availableModels.isNotEmpty() -> FieldHint("${availableModels.size} models available. Tap to select one.")
                         else -> FieldHint("Fetch the available models from this provider.")
@@ -462,8 +519,7 @@ fun AiAgentSettingsScreen(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(colors.cardRaised)
-                                .border(1.dp, colors.gold.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                                .background(colors.gold.copy(alpha = 0.12f))
                                 .clickable(enabled = !testing && model.isNotBlank()) {
                                     testing = true
                                     testResult = null
@@ -485,8 +541,9 @@ fun AiAgentSettingsScreen(
                             } else {
                                 Icon(Icons.Rounded.Refresh, null, tint = colors.gold, modifier = Modifier.size(15.dp))
                             }
-                            Text(if (testing) "Testing…" else "Test Ping", color = colors.gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (testing) "Testing…" else "Test Ping", color = colors.gold, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         }
+                    }
                     }
                 }
             }
@@ -507,6 +564,13 @@ fun AiAgentSettingsScreen(
                         subtitle = "Can read, edit, and delete ledger entries.",
                         checked = toolsEnabled,
                         onCheckedChange = { toolsEnabled = it; saved = false },
+                    )
+                    ConfigDivider()
+                    ConfigSwitchRow(
+                        title = "On-device SMS parsing",
+                        subtitle = "Qwen3.5 0.8B reads bank SMS locally; regex is the fallback.",
+                        checked = localSmsParsing,
+                        onCheckedChange = { localSmsParsing = it; saved = false },
                     )
                 }
             }
@@ -569,10 +633,9 @@ private fun ConfigCard(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.card.copy(alpha = 0.7f))
-            .border(1.dp, colors.hairline, RoundedCornerShape(18.dp))
-            .padding(16.dp),
+            .clip(RoundedCornerShape(22.dp))
+            .background(colors.card.copy(alpha = 0.42f))
+            .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         content()
     }
@@ -586,7 +649,7 @@ private fun ConfigSectionHeader(title: String, icon: androidx.compose.ui.graphic
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, color = colors.textMuted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp)
+        Text(title, color = colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
         Icon(icon, null, tint = colors.gold.copy(alpha = 0.72f), modifier = Modifier.size(18.dp))
     }
 }
@@ -597,14 +660,13 @@ private fun StatusPill(label: String, active: Boolean) {
     Row(
         modifier = Modifier
             .clip(CircleShape)
-            .background(if (active) colors.washSage else colors.cardRaised)
-            .border(1.dp, (if (active) colors.secondary else colors.hairlineStrong).copy(alpha = 0.35f), CircleShape)
+            .background(if (active) colors.washSage else colors.cardRaised.copy(alpha = 0.6f))
             .padding(horizontal = 7.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Box(Modifier.size(5.dp).clip(CircleShape).background(if (active) colors.secondary else colors.textMuted))
-        Text(label, color = if (active) colors.secondary else colors.textMuted, fontSize = 9.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = if (active) colors.secondary else colors.textMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -614,26 +676,25 @@ private fun PresetChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) colors.gold.copy(alpha = 0.12f) else Color(0xFF141413))
-            .border(1.dp, if (selected) colors.gold.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.07f), RoundedCornerShape(12.dp))
+            .background(if (selected) colors.gold.copy(alpha = 0.14f) else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selected) Box(Modifier.size(6.dp).clip(CircleShape).background(colors.gold))
-        Text(label, color = if (selected) colors.gold else colors.textMuted, fontSize = 11.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+        if (selected) Box(Modifier.size(5.dp).clip(CircleShape).background(colors.gold))
+        Text(label, color = if (selected) colors.gold else colors.textMuted, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal, maxLines = 1, softWrap = false)
     }
 }
 
 @Composable
 private fun FieldLabel(label: String) {
-    Text(label, color = AppTheme.colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    Text(label, color = AppTheme.colors.textMuted, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable
 private fun FieldHint(text: String) {
-    Text(text, color = AppTheme.colors.textMuted, fontSize = 11.sp, lineHeight = 15.sp)
+    Text(text, color = AppTheme.colors.textMuted, fontSize = 12.sp, lineHeight = 17.sp)
 }
 
 @Composable
@@ -656,12 +717,7 @@ private fun ConfigTextField(
             .fillMaxWidth()
             .height(48.dp)
             .clip(fieldShape)
-            .background(Color(0xFF121210))
-            .border(
-                width = if (isFocused) 1.5.dp else 1.dp,
-                color = if (isFocused) colors.gold.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.09f),
-                shape = fieldShape,
-            )
+            .background(if (isFocused) colors.cardRaised.copy(alpha = 0.9f) else colors.cardRaised.copy(alpha = 0.5f))
             .padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -675,7 +731,7 @@ private fun ConfigTextField(
             singleLine = true,
             textStyle = TextStyle(
                 color = colors.textPrimary,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 fontFamily = FontFamily.Monospace,
             ),
             cursorBrush = SolidColor(colors.gold),
@@ -683,7 +739,7 @@ private fun ConfigTextField(
             visualTransformation = visualTransformation,
             decorationBox = { innerTextField ->
                 Box {
-                    if (value.isEmpty()) Text(placeholder, color = colors.textMuted.copy(alpha = 0.55f), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    if (value.isEmpty()) Text(placeholder, color = colors.textMuted.copy(alpha = 0.55f), fontSize = 13.sp, fontFamily = FontFamily.Monospace)
                     innerTextField()
                 }
             },
@@ -731,6 +787,185 @@ private fun ConnectionStatus(result: ConnectionTestResult?, testing: Boolean, mo
 }
 
 @Composable
+private fun LocalModelSection(
+    state: LocalModelStore.DownloadState,
+    downloaded: Boolean,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val colors = AppTheme.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<String?>(null) }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        FieldLabel("Local Model")
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "${LocalModelStore.DISPLAY_NAME} · ${LocalModelStore.QUANT}",
+            color = colors.textPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "About 508 MB. Stored on this phone and loaded only while it is parsing or chatting.",
+            color = colors.textMuted,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+        )
+        if (state.error != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(state.error, color = colors.expense, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+        when {
+            downloaded -> {
+                Text(
+                    "Downloaded · ready offline",
+                    color = colors.income,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TextButton(
+                        onClick = {
+                            testing = true
+                            testResult = null
+                            scope.launch {
+                                val started = System.currentTimeMillis()
+                                val sample = SmsMessage(
+                                    address = "HDFCBK",
+                                    body = "Rs.249.00 debited from A/c XX1234 on ${LocalDate.now()} to UPI/SWIGGY. Avl Bal Rs.12,345.00. -HDFC Bank",
+                                    date = System.currentTimeMillis(),
+                                )
+                                val outcome = LocalSmsParser.parse(context, sample)
+                                val secs = (System.currentTimeMillis() - started) / 1000f
+                                testResult = when (outcome) {
+                                    is LocalParseOutcome.Parsed -> {
+                                        val tx = outcome.transaction
+                                        val kind = if (tx.type == TransactionType.CREDIT) "CREDIT" else "DEBIT"
+                                        "Parsed in ${"%.1f".format(secs)}s: $kind ₹${tx.amount} · ${tx.description} · ${tx.category.displayName} · ${tx.bankName}"
+                                    }
+                                    LocalParseOutcome.NotTransaction ->
+                                        "Model said: not a transaction (${"%.1f".format(secs)}s)"
+                                    is LocalParseOutcome.Failed ->
+                                        "Could not parse (${outcome.reason})"
+                                }
+                                LocalLlmEngine.scheduleIdleUnload(120_000L)
+                                testing = false
+                            }
+                        },
+                        enabled = !testing,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        if (testing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(13.dp),
+                                color = colors.gold,
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Text("Test parser", color = colors.gold, fontSize = 12.5.sp, maxLines = 1)
+                        }
+                    }
+                    TextButton(
+                        onClick = onDelete,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text("Delete", color = colors.expense, fontSize = 12.5.sp, maxLines = 1, softWrap = false)
+                    }
+                }
+                if (testResult != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        testResult.orEmpty(),
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+            }
+
+            state.downloading -> {
+                LinearProgressIndicator(
+                    progress = { state.progress },
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                    color = colors.gold,
+                    trackColor = colors.card,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        "Downloading ${(state.progress * 100).toInt()}% · ${state.downloadedBytes / (1024 * 1024)} MB",
+                        color = colors.textMuted,
+                        fontSize = 12.sp,
+                    )
+                    TextButton(
+                        onClick = onCancel,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text("Cancel", color = colors.textMuted, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            else -> {
+                if (state.downloadedBytes > 0) {
+                    LinearProgressIndicator(
+                        progress = { state.progress },
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                        color = colors.gold,
+                        trackColor = colors.card,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Button(
+                        onClick = onDownload,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.gold,
+                            contentColor = colors.canvas,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            if (state.downloadedBytes > 0) "Resume download" else "Download model",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    if (state.downloadedBytes > 0) {
+                        TextButton(
+                            onClick = onDelete,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text("Delete", color = colors.expense, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ConfigSwitchRow(
     title: String,
     subtitle: String,
@@ -744,8 +979,8 @@ private fun ConfigSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            if (subtitle.isNotEmpty()) Text(subtitle, color = colors.textMuted, fontSize = 11.sp, lineHeight = 15.sp)
+            Text(title, color = colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Normal)
+            if (subtitle.isNotEmpty()) Text(subtitle, color = colors.textMuted, fontSize = 12.sp, lineHeight = 17.sp)
         }
         AgentToggle(
             checked = checked,
@@ -761,21 +996,21 @@ private fun AgentToggle(
     large: Boolean = false,
 ) {
     val colors = AppTheme.colors
-    val width = if (large) 52.dp else 44.dp
-    val height = if (large) 28.dp else 24.dp
-    val thumb = if (large) 24.dp else 20.dp
+    val width = if (large) 40.dp else 34.dp
+    val height = if (large) 20.dp else 18.dp
+    val thumb = if (large) 14.dp else 12.dp
     Box(
         modifier = Modifier
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-            .size(if (large) 56.dp else 48.dp, 48.dp),
+            .size(if (large) 48.dp else 44.dp, 44.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier
                 .clip(CircleShape)
                 .size(width, height)
-                .background(if (checked) colors.gold else colors.cardRaised)
-                .padding(2.dp),
+                .background(if (checked) colors.gold.copy(alpha = 0.26f) else colors.cardRaised.copy(alpha = 0.8f))
+                .padding(3.dp),
             horizontalArrangement = if (checked) Arrangement.End else Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -783,7 +1018,7 @@ private fun AgentToggle(
                 modifier = Modifier
                     .size(thumb)
                     .clip(CircleShape)
-                    .background(colors.canvas),
+                    .background(if (checked) colors.gold else colors.textFaint),
             )
         }
     }
@@ -791,5 +1026,5 @@ private fun AgentToggle(
 
 @Composable
 private fun ConfigDivider() {
-    Box(Modifier.fillMaxWidth().padding(vertical = 10.dp).height(1.dp).background(Color.White.copy(alpha = 0.06f)))
+    Spacer(Modifier.height(10.dp))
 }

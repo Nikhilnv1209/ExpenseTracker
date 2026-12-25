@@ -141,6 +141,7 @@ class MainActivity : ComponentActivity() {
                                 onCategoryRules = { navController.navigate("category_rules") },
                                 onReminders = { navController.navigate("reminders") },
                                 onOpenAgent = { navController.navigate("agent") },
+                                onOpenLocalModels = { navController.navigate("local_models") },
                             )
                         }
                         composable("transactions") {
@@ -184,6 +185,11 @@ class MainActivity : ComponentActivity() {
                                     aiSettingsVersion++
                                     navController.popBackStack("agent", inclusive = false)
                                 },
+                            )
+                        }
+                        composable("local_models") {
+                            com.expensetracker.app.ui.feature.settings.LocalModelsScreen(
+                                onBack = { navController.popBackStack() },
                             )
                         }
                         composable("transaction_detail/{id}") { entry ->

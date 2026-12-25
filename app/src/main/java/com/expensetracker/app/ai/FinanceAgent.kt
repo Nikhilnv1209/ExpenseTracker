@@ -297,7 +297,7 @@ class FinanceAgent(context: Context) {
         )
     }
 
-    private suspend fun executeTool(name: String, argumentsJson: String): String {
+    suspend fun executeTool(name: String, argumentsJson: String): String {
         val args = try {
             json.parseToJsonElement(argumentsJson).jsonObject
         } catch (e: Exception) {
