@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -91,6 +92,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -132,8 +134,9 @@ import com.expensetracker.app.ui.components.MarkdownBlock
 import com.expensetracker.app.ui.components.MarkdownTable
 import com.expensetracker.app.ui.components.splitMarkdownByTables
 import com.expensetracker.app.ui.theme.AppTheme
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AgentChatScreen(
@@ -173,6 +176,21 @@ fun AgentChatScreen(
     var modelLoadError by remember(settingsVersion) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+
+    // Reopening the chat restores the latest saved session and lands on its
+    // last message, so the conversation is ready to continue immediately.
+    LaunchedEffect(Unit) {
+        viewModel.resumeLastSession()
+        snapshotFlow { listState.layoutInfo.totalItemsCount }
+            .filter { it > 0 }
+            .first()
+        listState.scrollToLatest(animate = false)
+    }
+
+    val latest = messages.lastOrNull()
+    LaunchedEffect(messages.size, isLoading, latest?.text, latest?.reasoning, latest?.isRunning) {
+        listState.scrollToLatest()
+    }
 
     // The sheet carries the model picker, so fetch the list when it opens.
     LaunchedEffect(showThinkingSheet) {
@@ -265,7 +283,7 @@ fun AgentChatScreen(
                                 indication = null,
                             ) {
                                 viewModel.startNewSession()
-                                scope.launch { listState.animateScrollToItem(0) }
+                                scope.launch { listState.scrollToItem(0) }
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -441,7 +459,6 @@ fun AgentChatScreen(
                                         } else if (input.isNotBlank()) {
                                             viewModel.sendMessage(input)
                                             input = ""
-                                            scope.launch { listState.animateScrollToItem(messages.size) }
                                         }
                                     },
                                 ),
@@ -1180,6 +1197,13 @@ private fun friendlyError(detail: String): String {
             "The provider had a server error. Retry in a moment."
         else -> detail.take(220)
     }
+}
+
+private suspend fun LazyListState.scrollToLatest(animate: Boolean = false) {
+    val count = layoutInfo.totalItemsCount
+    if (count <= 0) return
+    val target = (count - 1).coerceAtLeast(0)
+    if (animate) animateScrollToItem(target) else scrollToItem(target)
 }
 
 @Composable

@@ -77,6 +77,14 @@ class AgentViewModel @Inject constructor(
         }
     }
 
+    fun resumeLastSession() {
+        if (_isLoading.value || _messages.value.isNotEmpty() || _currentSessionId.value != null) return
+        viewModelScope.launch {
+            val latest = chatSessionDao.getAll().firstOrNull() ?: return@launch
+            loadSession(latest.id)
+        }
+    }
+
     fun startNewSession() {
         _currentSessionId.value = null
         _messages.value = emptyList()
