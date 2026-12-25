@@ -189,8 +189,8 @@ fun AiAgentSettingsScreen(
     ).joinToString("|")
     val hasChanges = currentSignature != savedSignature
 
-    val downloadState by LocalModelStore.state.collectAsState()
-    val localDownloaded = LocalModelStore.isDownloaded(context)
+    val states by LocalModelStore.states.collectAsState()
+    val localDownloaded = LocalModelStore.anyDownloaded(context)
 
     val hasProviderConfiguration = if (provider == "local") {
         localDownloaded
@@ -340,13 +340,7 @@ fun AiAgentSettingsScreen(
 
                         if (provider == "local") {
                             Column(modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 12.dp)) {
-                                LocalModelBlock(
-                                    state = downloadState,
-                                    downloaded = localDownloaded,
-                                    onDownload = { LocalModelStore.startDownload(context) },
-                                    onCancel = { LocalModelStore.cancel() },
-                                    onDelete = { LocalModelStore.delete(context) },
-                                )
+                                LocalModelBlock()
                             }
                         } else {
                             FieldRow(
@@ -950,147 +944,134 @@ private fun AgentToggle(
 }
 
 @Composable
-private fun LocalModelBlock(
-    state: LocalModelStore.DownloadState,
-    downloaded: Boolean,
-    onDownload: () -> Unit,
-    onCancel: () -> Unit,
-    onDelete: () -> Unit,
-) {
+private fun LocalModelBlock() {
     val colors = AppTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val states by LocalModelStore.states.collectAsState()
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
+    val anyDownloaded = LocalModelStore.anyDownloaded(context)
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            "${LocalModelStore.DISPLAY_NAME} · ${LocalModelStore.QUANT}",
-            color = colors.textPrimary,
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.Medium,
-        )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            "About 508 MB. Stored on this phone and loaded only while in use.",
-            color = colors.textMuted,
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
-        )
-
-        state.error?.let {
-            Spacer(Modifier.height(6.dp))
-            Text(it, color = colors.expense, fontSize = 12.sp, lineHeight = 17.sp)
-        }
-
-        Spacer(Modifier.height(8.dp))
-        when {
-            downloaded -> {
-                Text("Downloaded · ready offline", color = colors.income, fontSize = 12.5.sp)
-                Row(
-                    modifier = Modifier.padding(top = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        onClick = {
-                            testing = true
-                            testResult = null
-                            scope.launch {
-                                val started = System.currentTimeMillis()
-                                val sample = SmsMessage(
-                                    address = "HDFCBK",
-                                    body = "Rs.249.00 debited from A/c XX1234 on ${LocalDate.now()} to UPI/SWIGGY. Avl Bal Rs.12,345.00. -HDFC Bank",
-                                    date = System.currentTimeMillis(),
-                                )
-                                val outcome = LocalSmsParser.parse(context, sample)
-                                val secs = (System.currentTimeMillis() - started) / 1000f
-                                testResult = when (outcome) {
-                                    is LocalParseOutcome.Parsed -> {
-                                        val tx = outcome.transaction
-                                        val kind = if (tx.type == TransactionType.CREDIT) "CREDIT" else "DEBIT"
-                                        "Parsed in ${"%.1f".format(secs)}s: $kind ₹${tx.amount} · ${tx.description} · ${tx.category.displayName} · ${tx.bankName}"
-                                    }
-                                    LocalParseOutcome.NotTransaction ->
-                                        "Model said: not a transaction (${"%.1f".format(secs)}s)"
-                                    is LocalParseOutcome.Failed ->
-                                        "Could not parse (${outcome.reason})"
-                                }
-                                LocalLlmEngine.scheduleIdleUnload(120_000L)
-                                testing = false
-                            }
-                        },
-                        enabled = !testing,
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    ) {
-                        if (testing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(13.dp),
-                                color = colors.gold,
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Text("Test parser", color = colors.gold, fontSize = 13.sp, maxLines = 1)
-                        }
-                    }
-                    TextButton(
-                        onClick = onDelete,
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                    ) {
-                        Text("Delete", color = colors.expense, fontSize = 13.sp, maxLines = 1, softWrap = false)
-                    }
-                }
-                testResult?.let {
-                    Text(it, color = colors.textSecondary, fontSize = 12.sp, lineHeight = 17.sp)
-                }
-            }
-
-            state.downloading -> {
-                LinearProgress(state.progress)
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+        LocalModelStore.models.forEachIndexed { index, model ->
+            if (index > 0) Spacer(Modifier.height(14.dp))
+            val downloaded = LocalModelStore.isDownloaded(context, model)
+            val state = states[model.id] ?: LocalModelStore.DownloadState()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Downloading ${(state.progress * 100).toInt()}% · ${state.downloadedBytes / (1024 * 1024)} MB",
-                        color = colors.textMuted,
-                        fontSize = 12.sp,
+                        "${model.displayName} · ${model.quant}",
+                        color = colors.textPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium,
                     )
-                    TextButton(
-                        onClick = onCancel,
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        if (downloaded) "${model.role} · ${model.expectedBytes / (1024 * 1024)} MB · ready offline"
+                        else "${model.role} · ${model.expectedBytes / (1024 * 1024)} MB",
+                        color = if (downloaded) colors.income else colors.textMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+                when {
+                    downloaded -> TextButton(
+                        onClick = {
+                            LocalLlmEngine.unloadAsync()
+                            LocalModelStore.delete(context, model)
+                        },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    ) { Text("Delete", color = colors.expense, fontSize = 13.sp, maxLines = 1) }
+                    state.downloading -> TextButton(
+                        onClick = { LocalModelStore.cancel(model) },
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                     ) { Text("Cancel", color = colors.textMuted, fontSize = 13.sp) }
-                }
-            }
-
-            else -> {
-                if (state.downloadedBytes > 0) {
-                    LinearProgress(state.progress)
-                    Spacer(Modifier.height(8.dp))
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    TextButton(
-                        onClick = onDownload,
-                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                    else -> TextButton(
+                        onClick = { LocalModelStore.startDownload(context, model) },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                     ) {
                         Text(
-                            if (state.downloadedBytes > 0) "Resume download" else "Download model",
+                            if (state.downloadedBytes > 0) "Resume" else "Download",
                             color = colors.gold,
-                            fontSize = 13.5.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                         )
                     }
-                    if (state.downloadedBytes > 0) {
-                        TextButton(
-                            onClick = onDelete,
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        ) { Text("Delete", color = colors.expense, fontSize = 13.sp) }
+                }
+            }
+            if (state.downloading) {
+                Spacer(Modifier.height(6.dp))
+                LinearProgress(state.progress)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Downloading ${(state.progress * 100).toInt()}% · ${state.downloadedBytes / (1024 * 1024)} MB",
+                    color = colors.textMuted,
+                    fontSize = 12.sp,
+                )
+            }
+            state.error?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(it, color = colors.expense, fontSize = 12.sp, lineHeight = 17.sp)
+            }
+        }
+
+        if (anyDownloaded) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = {
+                        testing = true
+                        testResult = null
+                        scope.launch {
+                            val started = System.currentTimeMillis()
+                            val sample = SmsMessage(
+                                address = "HDFCBK",
+                                body = "Rs.249.00 debited from A/c XX1234 on ${LocalDate.now()} to UPI/SWIGGY. Avl Bal Rs.12,345.00. -HDFC Bank",
+                                date = System.currentTimeMillis(),
+                            )
+                            val outcome = LocalSmsParser.parse(context, sample)
+                            val secs = (System.currentTimeMillis() - started) / 1000f
+                            testResult = when (outcome) {
+                                is LocalParseOutcome.Parsed -> {
+                                    val tx = outcome.transaction
+                                    val kind = if (tx.type == TransactionType.CREDIT) "CREDIT" else "DEBIT"
+                                    "Parsed in ${"%.1f".format(secs)}s: $kind ₹${tx.amount} · ${tx.description} · ${tx.category.displayName} · ${tx.bankName}"
+                                }
+                                LocalParseOutcome.NotTransaction ->
+                                    "Model said: not a transaction (${"%.1f".format(secs)}s)"
+                                is LocalParseOutcome.Failed ->
+                                    "Could not parse (${outcome.reason})"
+                            }
+                            LocalLlmEngine.scheduleIdleUnload(120_000L)
+                            testing = false
+                        }
+                    },
+                    enabled = !testing,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                ) {
+                    if (testing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(13.dp),
+                            color = colors.gold,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Text("Test parser", color = colors.gold, fontSize = 13.sp, maxLines = 1)
                     }
                 }
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "via ${LocalModelStore.parserModel(context)?.displayName ?: "local model"}",
+                    color = colors.textMuted,
+                    fontSize = 12.sp,
+                )
+            }
+            testResult?.let {
+                Text(it, color = colors.textSecondary, fontSize = 12.sp, lineHeight = 17.sp)
             }
         }
     }

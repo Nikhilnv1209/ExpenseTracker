@@ -36,49 +36,63 @@ object LocalSmsParser {
 
     private val categories = Category.entries.joinToString(", ") { it.displayName }
 
-    private fun buildPrompt(address: String, body: String, dateMillis: Long): String {
-        val date = LocalDate.ofEpochDay(dateMillis / 86_400_000L)
-        return """
+    private fun buildSystemPrompt(): String = """
 Extract the bank transaction from this SMS. Reply with JSON only, no markdown.
+Do not explain. Output only the JSON object.
 
 JSON shape:
 {"is_transaction": true, "type": "DEBIT", "amount": 249.0, "merchant": "Swiggy", "category": "Food", "date": "2026-11-30", "bank": "HDFC Bank", "account_last4": "1234"}
+When not a transaction: {"is_transaction": false}
 
 Rules:
-- is_transaction is false for OTPs, promos, balance alerts, declined/failed payments, or service messages.
-- amount is the transaction amount, never the account balance.
+- is_transaction is false for OTPs, promos, balance/limit alerts, bill due reminders, payment requests, declined/failed/pending payments, offers, KYC/service messages, and bank questions.
+- Words like credit, debit, credited, debited, credit card, credit limit or cashback alone do not make a transaction.
+- Only set is_transaction true when a completed debit/credit with a specific amount actually happened.
+- If unsure, set is_transaction false.
+- amount is the transaction amount, never the account balance or credit limit.
 - type is DEBIT for money spent/sent, CREDIT for money received/refunded.
-- merchant is a short human name (no transaction IDs, no UPI reference numbers).
+- merchant is a short human name without transaction IDs or UPI reference numbers.
 - category must be one of: $categories.
-- date is YYYY-MM-DD when the SMS contains one, otherwise use $date.
-- bank is the bank name, account_last4 is the last 4 digits of the account/card when present (else null).
-
-Sender: $address
-SMS date: $date
-SMS: $body
+- date is YYYY-MM-DD when present, else use the SMS date.
+- bank is the bank name; account_last4 is the last 4 digits of account/card when present, else null.
 """.trimIndent()
+
+    private fun buildUserPrompt(address: String, body: String, dateMillis: Long): String {
+        val date = LocalDate.ofEpochDay(dateMillis / 86_400_000L)
+        return "Sender: $address\nSMS date: $date\nSMS: $body"
     }
 
     /**
-     * Runs the local model once for [message]. The caller is responsible for
-     * unloading the engine after a batch (or letting the idle timer release it).
+     * Runs the local model once for [message]. Prefers Qwen3 0.6B (non-thinking)
+     * and falls back to Qwen3.5 0.8B when only that file is downloaded.
      */
     suspend fun parse(context: Context, message: SmsMessage): LocalParseOutcome = withContext(Dispatchers.IO) {
-        if (!LocalModelStore.isDownloaded(context)) {
-            return@withContext LocalParseOutcome.Failed("model not downloaded")
-        }
-        val modelPath = LocalModelStore.modelFile(context).absolutePath
+        val model = LocalModelStore.parserModel(context)
+            ?: return@withContext LocalParseOutcome.Failed("model not downloaded")
+        val modelPath = LocalModelStore.modelFile(context, model).absolutePath
         if (!LocalLlmEngine.ensureLoaded(modelPath)) {
             return@withContext LocalParseOutcome.Failed("model load failed")
         }
 
-        val raw = try {
-            val output = LocalLlmEngine.generate(buildPrompt(message.address, message.body.take(800), message.date))
-            extractJson(output)
+        val output = try {
+            val prompt = LocalLlmEngine.renderPrompt(
+                messages = listOf(
+                    "system" to buildSystemPrompt(),
+                    "user" to buildUserPrompt(message.address, message.body.take(800), message.date),
+                ),
+                addAssistant = true,
+                forceNonThinking = model.id == LocalModelStore.QWEN3.id,
+            )
+            LocalLlmEngine.generate(
+                prompt,
+                modelPath = modelPath,
+                maxTokens = 160,
+            )
         } catch (e: Exception) {
             Log.d(TAG, "generation failed: ${e.message}")
             return@withContext LocalParseOutcome.Failed(e.message ?: "generation failed")
-        } ?: return@withContext LocalParseOutcome.Failed("no json in model output")
+        }
+        val raw = extractJson(output) ?: return@withContext LocalParseOutcome.Failed("no json in model output")
 
         val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
             ?: return@withContext LocalParseOutcome.Failed("invalid json")

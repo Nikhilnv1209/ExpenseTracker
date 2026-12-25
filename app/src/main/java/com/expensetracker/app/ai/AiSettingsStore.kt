@@ -112,7 +112,7 @@ class AiSettingsStore(context: Context) {
 
     fun isConfigured(): Boolean {
         if (!isEnabled) return false
-        if (provider == PROVIDER_LOCAL) return LocalModelStore.isDownloaded(appContext)
+        if (provider == PROVIDER_LOCAL) return LocalModelStore.anyDownloaded(appContext)
         return baseUrl.isNotBlank() && model.isNotBlank() &&
             (apiKey.isNotBlank() || provider == PROVIDER_OLLAMA)
     }

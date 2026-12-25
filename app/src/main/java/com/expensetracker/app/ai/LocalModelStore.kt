@@ -15,20 +15,57 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 
+data class LocalModel(
+    val id: String,
+    val displayName: String,
+    val quant: String,
+    val fileName: String,
+    val downloadUrl: String,
+    val expectedBytes: Long,
+    val role: String,
+)
+
 /**
- * Stores the on-device GGUF model in app-private storage. Nothing is downloaded
- * until the user explicitly asks for it from Agent settings, and the file lives
- * outside the APK so the app stays small.
+ * Stores on-device GGUF models in app-private storage. Nothing is downloaded
+ * until the user explicitly asks for it, and files live outside the APK.
+ *
+ * Two models can coexist:
+ *  - Qwen3 0.6B: fast non-thinking parser for bank SMS.
+ *  - Qwen3.5 0.8B: general/chat model (also a fallback parser).
  */
 object LocalModelStore {
 
+    val QWEN3 = LocalModel(
+        id = "qwen3-0.6b-q4_k_m",
+        displayName = "Qwen3 0.6B",
+        quant = "Q4_K_M",
+        fileName = "qwen3-0.6b-q4_k_m.gguf",
+        downloadUrl = "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf",
+        expectedBytes = 396_705_472L,
+        role = "Fast SMS parser · non-thinking",
+    )
+
+    val QWEN35 = LocalModel(
+        id = "qwen3.5-0.8b-q4_k_m",
+        displayName = "Qwen3.5 0.8B",
+        quant = "Q4_K_M",
+        fileName = "qwen3.5-0.8b-q4_k_m.gguf",
+        downloadUrl = "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf",
+        expectedBytes = 532_517_120L,
+        role = "Chat · general",
+    )
+
+    /** Order shown in the UI: parser first, then chat model. */
+    val models: List<LocalModel> = listOf(QWEN3, QWEN35)
+
+    // Compatibility aliases for the original single-model code paths.
+    const val MODEL_ID = "qwen3.5-0.8b-q4_k_m"
     const val DISPLAY_NAME = "Qwen3.5 0.8B"
     const val QUANT = "Q4_K_M"
     const val FILE_NAME = "qwen3.5-0.8b-q4_k_m.gguf"
     const val DOWNLOAD_URL =
         "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf"
     const val EXPECTED_BYTES = 532_517_120L
-    const val MODEL_ID = "qwen3.5-0.8b-q4_k_m"
 
     data class DownloadState(
         val downloading: Boolean = false,
@@ -37,92 +74,124 @@ object LocalModelStore {
         val error: String? = null,
     )
 
-    private val _state = MutableStateFlow(DownloadState())
-    val state: StateFlow<DownloadState> = _state.asStateFlow()
+    private val _states = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
+    val states: StateFlow<Map<String, DownloadState>> = _states.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var downloadJob: Job? = null
+    private val jobs = mutableMapOf<String, Job>()
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
-    fun modelFile(context: Context): File =
-        File(File(context.filesDir, "models").apply { mkdirs() }, FILE_NAME)
+    fun stateFor(id: String): DownloadState = _states.value[id] ?: DownloadState()
 
-    private fun partFile(context: Context): File =
-        File(File(context.filesDir, "models").apply { mkdirs() }, "$FILE_NAME.part")
-
-    fun isDownloaded(context: Context): Boolean {
-        val file = modelFile(context)
-        return file.exists() && file.length() == EXPECTED_BYTES
+    private fun updateState(id: String, state: DownloadState) {
+        _states.value = _states.value.toMutableMap().also { it[id] = state }
     }
 
-    fun delete(context: Context) {
-        downloadJob?.cancel()
-        downloadJob = null
-        modelFile(context).delete()
-        partFile(context).delete()
-        _state.value = DownloadState()
+    fun modelFile(context: Context, model: LocalModel): File =
+        File(File(context.filesDir, "models").apply { mkdirs() }, model.fileName)
+
+    private fun partFile(context: Context, model: LocalModel): File =
+        File(File(context.filesDir, "models").apply { mkdirs() }, "${model.fileName}.part")
+
+    fun isDownloaded(context: Context, model: LocalModel): Boolean {
+        val file = modelFile(context, model)
+        return file.exists() && file.length() == model.expectedBytes
     }
 
-    fun cancel() {
-        downloadJob?.cancel()
-        downloadJob = null
-        _state.value = _state.value.copy(downloading = false)
+    fun anyDownloaded(context: Context): Boolean =
+        models.any { isDownloaded(context, it) }
+
+    /** Fast SMS parser: prefer Qwen3 0.6B, fall back to Qwen3.5 0.8B. */
+    fun parserModel(context: Context): LocalModel? =
+        when {
+            isDownloaded(context, QWEN3) -> QWEN3
+            isDownloaded(context, QWEN35) -> QWEN35
+            else -> null
+        }
+
+    /** Chat: prefer Qwen3.5 0.8B, fall back to Qwen3 0.6B. */
+    fun chatModel(context: Context): LocalModel? =
+        when {
+            isDownloaded(context, QWEN35) -> QWEN35
+            isDownloaded(context, QWEN3) -> QWEN3
+            else -> null
+        }
+
+    fun delete(context: Context, model: LocalModel) {
+        jobs.remove(model.id)?.cancel()
+        modelFile(context, model).delete()
+        partFile(context, model).delete()
+        updateState(model.id, DownloadState())
     }
 
-    fun startDownload(context: Context) {
-        if (downloadJob?.isActive == true) return
+    fun cancel(model: LocalModel) {
+        jobs.remove(model.id)?.cancel()
+        val current = stateFor(model.id)
+        updateState(model.id, current.copy(downloading = false))
+    }
+
+    fun startDownload(context: Context, model: LocalModel) {
+        if (jobs[model.id]?.isActive == true) return
         val appContext = context.applicationContext
-        val part = partFile(appContext)
-        if (isDownloaded(appContext)) {
-            _state.value = DownloadState(downloadedBytes = EXPECTED_BYTES, progress = 1f)
+        val part = partFile(appContext, model)
+        if (isDownloaded(appContext, model)) {
+            updateState(model.id, DownloadState(downloadedBytes = model.expectedBytes, progress = 1f))
             return
         }
-        _state.value = DownloadState(
-            downloading = true,
-            downloadedBytes = if (part.exists()) part.length() else 0L,
-            progress = if (part.exists()) part.length().toFloat() / EXPECTED_BYTES else 0f,
+        updateState(
+            model.id,
+            DownloadState(
+                downloading = true,
+                downloadedBytes = if (part.exists()) part.length() else 0L,
+                progress = if (part.exists()) part.length().toFloat() / model.expectedBytes else 0f,
+            ),
         )
-        downloadJob = scope.launch {
+        jobs[model.id] = scope.launch {
             try {
-                downloadResumable(appContext, part)
-                val target = modelFile(appContext)
-                if (part.length() != EXPECTED_BYTES) {
-                    _state.value = DownloadState(
-                        error = "Download incomplete (${part.length() / (1024 * 1024)} of ${EXPECTED_BYTES / (1024 * 1024)} MB). Tap resume.",
-                        downloadedBytes = part.length(),
-                        progress = part.length().toFloat() / EXPECTED_BYTES,
+                downloadResumable(appContext, model, part)
+                val target = modelFile(appContext, model)
+                if (part.length() != model.expectedBytes) {
+                    updateState(
+                        model.id,
+                        DownloadState(
+                            error = "Download incomplete (${part.length() / (1024 * 1024)} of ${model.expectedBytes / (1024 * 1024)} MB). Tap resume.",
+                            downloadedBytes = part.length(),
+                            progress = part.length().toFloat() / model.expectedBytes,
+                        ),
                     )
                     return@launch
                 }
                 if (target.exists()) target.delete()
                 if (!part.renameTo(target)) {
-                    _state.value = DownloadState(error = "Could not save the model file.")
+                    updateState(model.id, DownloadState(error = "Could not save the model file."))
                     return@launch
                 }
-                _state.value = DownloadState(downloadedBytes = EXPECTED_BYTES, progress = 1f)
+                updateState(model.id, DownloadState(downloadedBytes = model.expectedBytes, progress = 1f))
             } catch (e: Exception) {
-                _state.value = DownloadState(
-                    downloading = false,
-                    downloadedBytes = if (part.exists()) part.length() else 0L,
-                    progress = if (part.exists()) part.length().toFloat() / EXPECTED_BYTES else 0f,
-                    error = e.message ?: "Download failed",
+                updateState(
+                    model.id,
+                    DownloadState(
+                        downloading = false,
+                        downloadedBytes = if (part.exists()) part.length() else 0L,
+                        progress = if (part.exists()) part.length().toFloat() / model.expectedBytes else 0f,
+                        error = e.message ?: "Download failed",
+                    ),
                 )
             }
         }
     }
 
-    private suspend fun downloadResumable(context: Context, part: File) {
+    private suspend fun downloadResumable(context: Context, model: LocalModel, part: File) {
         var existing = if (part.exists()) part.length() else 0L
-        // A corrupt/oversized partial cannot be resumed.
-        if (existing > EXPECTED_BYTES) {
+        if (existing > model.expectedBytes) {
             part.delete()
             existing = 0L
         }
-        val builder = Request.Builder().url(DOWNLOAD_URL)
+        val builder = Request.Builder().url(model.downloadUrl)
         if (existing > 0L) builder.addHeader("Range", "bytes=$existing-")
         client.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful) {
@@ -132,10 +201,13 @@ object LocalModelStore {
             if (!append && part.exists()) part.delete()
             val startBytes = if (append) existing else 0L
             var written = startBytes
-            _state.value = DownloadState(
-                downloading = true,
-                downloadedBytes = written,
-                progress = written.toFloat() / EXPECTED_BYTES,
+            updateState(
+                model.id,
+                DownloadState(
+                    downloading = true,
+                    downloadedBytes = written,
+                    progress = written.toFloat() / model.expectedBytes,
+                ),
             )
             response.body?.byteStream()?.use { input ->
                 RandomAccessFile(part, "rw").use { output ->
@@ -143,7 +215,7 @@ object LocalModelStore {
                     val buffer = ByteArray(64 * 1024)
                     var lastEmit = 0L
                     while (true) {
-                        if (downloadJob?.isActive == false) break
+                        if (jobs[model.id]?.isActive == false) break
                         val read = input.read(buffer)
                         if (read <= 0) break
                         output.write(buffer, 0, read)
@@ -151,19 +223,25 @@ object LocalModelStore {
                         val now = System.currentTimeMillis()
                         if (now - lastEmit > 200) {
                             lastEmit = now
-                            _state.value = DownloadState(
-                                downloading = true,
-                                downloadedBytes = written,
-                                progress = (written.toFloat() / EXPECTED_BYTES).coerceIn(0f, 1f),
+                            updateState(
+                                model.id,
+                                DownloadState(
+                                    downloading = true,
+                                    downloadedBytes = written,
+                                    progress = (written.toFloat() / model.expectedBytes).coerceIn(0f, 1f),
+                                ),
                             )
                         }
                     }
                 }
             }
-            _state.value = DownloadState(
-                downloading = false,
-                downloadedBytes = written,
-                progress = (written.toFloat() / EXPECTED_BYTES).coerceIn(0f, 1f),
+            updateState(
+                model.id,
+                DownloadState(
+                    downloading = false,
+                    downloadedBytes = written,
+                    progress = (written.toFloat() / model.expectedBytes).coerceIn(0f, 1f),
+                ),
             )
         }
     }

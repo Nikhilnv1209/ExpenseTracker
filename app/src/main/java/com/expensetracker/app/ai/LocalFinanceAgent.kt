@@ -35,10 +35,12 @@ class LocalFinanceAgent(context: Context) {
         onToolCall: (String, String) -> Unit = { _, _ -> },
         shouldStop: () -> Boolean = { false },
     ): String = withContext(Dispatchers.IO) {
-        if (!LocalModelStore.isDownloaded(appContext)) {
-            return@withContext "AI error: The local model isn't downloaded yet. Open Agent settings and download Qwen3.5 0.8B."
+        if (LocalModelStore.chatModel(appContext) == null) {
+            return@withContext "AI error: No local model is downloaded yet. Open Agent settings or Local Models and download one."
         }
-        val modelPath = LocalModelStore.modelFile(appContext).absolutePath
+        val chatModel = LocalModelStore.chatModel(appContext)!!
+        val modelPath = LocalModelStore.modelFile(appContext, chatModel).absolutePath
+        val forceNonThinking = chatModel.id == LocalModelStore.QWEN3.id
         if (!LocalLlmEngine.ensureLoaded(modelPath)) {
             return@withContext "AI error: Couldn't load the local model file."
         }
@@ -56,8 +58,12 @@ class LocalFinanceAgent(context: Context) {
         for (step in 0 until maxSteps) {
             if (shouldStop()) return@withContext ""
             onStepStart(step)
-            val prompt = LocalLlmEngine.renderPrompt(messages, addAssistant = true)
-            val output = LocalLlmEngine.generate(prompt)
+            val prompt = LocalLlmEngine.renderPrompt(
+                messages,
+                addAssistant = true,
+                forceNonThinking = forceNonThinking,
+            )
+            val output = LocalLlmEngine.generate(prompt, modelPath = modelPath, maxTokens = 512)
             if (shouldStop()) return@withContext ""
 
             val call = parseToolCall(output)

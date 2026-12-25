@@ -29,7 +29,8 @@ object SmsTransactionSaver {
         val parsed: ParsedSmsTransaction? = if (useLocal) {
             when (val outcome = LocalSmsParser.parse(context, message)) {
                 is LocalParseOutcome.Parsed -> outcome.transaction
-                LocalParseOutcome.NotTransaction -> BankSmsParser.parse(message)
+                // Trust the model's classification: promos/OTPs/alerts stay out.
+                LocalParseOutcome.NotTransaction -> null
                 is LocalParseOutcome.Failed -> {
                     Log.d(TAG, "local parse failed (${outcome.reason}); using regex fallback")
                     BankSmsParser.parse(message)

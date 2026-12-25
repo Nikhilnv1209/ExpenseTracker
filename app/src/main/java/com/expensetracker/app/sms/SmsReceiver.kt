@@ -40,7 +40,7 @@ class SmsReceiver : BroadcastReceiver() {
         if (bankMessages.isEmpty()) return
 
         val settings = AiSettingsStore(context)
-        val useLocal = settings.localSmsParsing && LocalModelStore.isDownloaded(context)
+        val useLocal = settings.localSmsParsing && LocalModelStore.parserModel(context) != null
 
         if (useLocal) {
             // Never hold the broadcast open while the model loads/generates; hand off to WorkManager.

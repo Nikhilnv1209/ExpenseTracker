@@ -37,7 +37,7 @@ class SmsImportUseCase @Inject constructor(
         val ignoredSenders = ignoredSenderDao.getAll().map { it.sender.lowercase() }.toSet()
 
         val settings = AiSettingsStore(context)
-        val useLocal = settings.localSmsParsing && LocalModelStore.isDownloaded(context)
+        val useLocal = settings.localSmsParsing && LocalModelStore.parserModel(context) != null
         Log.d("SmsImportUseCase", "Parsing with useLocal=$useLocal")
 
         val parsed = try {
@@ -50,10 +50,10 @@ class SmsImportUseCase @Inject constructor(
                     val local = LocalSmsParser.parse(context, message)
                     when (local) {
                         is LocalParseOutcome.Parsed -> local.transaction
-                        else -> {
-                            if (local is LocalParseOutcome.Failed) {
-                                Log.d("SmsImportUseCase", "local parse failed (${local.reason}); regex fallback")
-                            }
+                        // Explicit non-transaction verdict: do not re-import via regex.
+                        LocalParseOutcome.NotTransaction -> null
+                        is LocalParseOutcome.Failed -> {
+                            Log.d("SmsImportUseCase", "local parse failed (${local.reason}); regex fallback")
                             BankSmsParser.parse(message)
                         }
                     }
