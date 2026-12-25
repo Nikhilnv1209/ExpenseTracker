@@ -408,7 +408,7 @@ private fun SlimSwitch(
             modifier = Modifier
                 .clip(CircleShape)
                 .size(34.dp, 18.dp)
-                .background(if (checked) colors.gold.copy(alpha = 0.26f) else colors.cardRaised.copy(alpha = 0.8f))
+                .background(if (checked) colors.gold else colors.cardRaised.copy(alpha = 0.8f))
                 .padding(3.dp),
             horizontalArrangement = if (checked) Arrangement.End else Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
@@ -417,7 +417,7 @@ private fun SlimSwitch(
                 modifier = Modifier
                     .size(12.dp)
                     .clip(CircleShape)
-                    .background(if (checked) colors.gold else colors.textFaint),
+                    .background(if (checked) colors.canvas else colors.textFaint),
             )
         }
     }
