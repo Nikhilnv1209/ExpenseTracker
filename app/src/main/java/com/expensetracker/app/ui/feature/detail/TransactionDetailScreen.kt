@@ -1,9 +1,7 @@
 package com.expensetracker.app.ui.feature.detail
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -36,14 +34,12 @@ import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.NotificationsNone
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.SyncAlt
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,25 +50,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.expensetracker.app.ai.LocalModelStore
 import com.expensetracker.app.data.local.ReminderEntity
 import com.expensetracker.app.domain.model.Category
 import com.expensetracker.app.domain.model.Transaction
+import com.expensetracker.app.sms.SmsReparseOutcome
+import com.expensetracker.app.sms.TransactionType
 import com.expensetracker.app.ui.components.ReminderPanel
 import com.expensetracker.app.ui.components.WarmBackdrop
 import com.expensetracker.app.ui.feature.home.HomeViewModel
@@ -83,16 +84,25 @@ import com.expensetracker.app.ui.feature.home.formatAmount
 import com.expensetracker.app.ui.theme.AppTheme
 import com.expensetracker.app.ui.theme.AppType
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private enum class Overlay { NONE, CATEGORY, ALIAS, REMINDER }
 
+private sealed interface ReparseUiState {
+    data object Idle : ReparseUiState
+    data object Parsing : ReparseUiState
+    data class Suggestion(val preview: SmsReparseOutcome.Preview) : ReparseUiState
+    data class Message(val text: String) : ReparseUiState
+    data object Saving : ReparseUiState
+}
+
 /**
- * Transaction Detail, matching the "alias / note / rename" design:
- * compact hero with name, note and time pills, two-line detail rows with
- * badges, separate SMS provenance card, and Close / Save pills.
+ * Transaction Detail on a single flat warm canvas: no modal card, no nested
+ * panels. Content is grouped into hero, type control, details, preferences,
+ * SMS provenance and a quiet delete action.
  */
 @Composable
 fun TransactionDetailScreen(
@@ -129,26 +139,26 @@ fun TransactionDetailScreen(
     val aliasCount by produceState(initialValue = 1, key1 = txn.title) {
         value = viewModel.getAliasImpactCount(txn.title)
     }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var reparse by remember(txn.id) { mutableStateOf<ReparseUiState>(ReparseUiState.Idle) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         WarmBackdrop()
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Fixed header
             Row(
                 modifier = Modifier
                     .statusBarsPadding()
                     .fillMaxWidth()
                     .height(56.dp)
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.03f))
-                        .border(1.dp, c.hairline, CircleShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -160,30 +170,15 @@ fun TransactionDetailScreen(
                         Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "Back",
                         tint = c.textSecondary,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(21.dp),
                     )
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "Transaction Detail",
-                    style = MaterialTheme.typography.titleLarge,
+                    text = "Transaction",
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
                     color = c.textPrimary,
                 )
-                Spacer(Modifier.weight(1f))
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(c.gold.copy(alpha = 0.2f), c.secondary.copy(alpha = 0.2f)),
-                            )
-                        )
-                        .border(1.dp, c.hairline, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.Person, contentDescription = null, tint = c.gold, modifier = Modifier.size(18.dp))
-                }
             }
 
             Column(
@@ -192,158 +187,65 @@ fun TransactionDetailScreen(
                     .verticalScroll(rememberScrollState())
                     .imePadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 8.dp, bottom = 28.dp),
             ) {
-                // Main modal card
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(32.dp))
-                        .background(c.card.copy(alpha = 0.82f))
-                        .border(1.dp, c.hairline, RoundedCornerShape(32.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .size(width = 44.dp, height = 4.dp)
-                            .clip(CircleShape)
-                            .background(c.textFaint.copy(alpha = 0.4f)),
-                    )
+                Hero(
+                    txn = txn,
+                    currency = currency,
+                    onSaveTitle = { viewModel.setCustomTitle(txn.id, it) },
+                    onSaveNote = { note -> viewModel.setNote(txn.id, note) },
+                    onSetType = { viewModel.setType(txn.id, it) },
+                )
 
-                    Hero(
-                        txn = txn,
-                        currency = currency,
-                        onSaveTitle = { viewModel.setCustomTitle(txn.id, it) },
-                        onSaveNote = { note -> viewModel.setNote(txn.id, note) },
-                    )
+                Spacer(Modifier.height(20.dp))
+                DetailsSection(
+                    txn = txn,
+                    categoryRule = categoryRule,
+                    reminder = reminder,
+                    aliasCount = aliasCount,
+                    onCategory = { overlay = Overlay.CATEGORY },
+                    onAlias = { overlay = Overlay.ALIAS },
+                    onReminder = { overlay = Overlay.REMINDER },
+                    onToggleExcluded = { viewModel.toggleExcluded(txn.id, it) },
+                    onToggleCategoryExempt = { viewModel.setCategoryExempt(txn.id, txn.title, it) },
+                    onDelete = {
+                        viewModel.deleteTransaction(txn.id)
+                        onBack()
+                    },
+                )
 
-                    DetailRows(
-                        txn = txn,
-                        categoryRule = categoryRule,
-                        reminder = reminder,
-                        aliasCount = aliasCount,
-                        onCategory = { overlay = Overlay.CATEGORY },
-                        onAlias = { overlay = Overlay.ALIAS },
-                        onReminder = { overlay = Overlay.REMINDER },
-                        onToggleExcluded = { viewModel.toggleExcluded(txn.id, it) },
-                        onToggleCategoryExempt = { viewModel.setCategoryExempt(txn.id, txn.title, it) },
-                        onDelete = {
-                            viewModel.deleteTransaction(txn.id)
-                            onBack()
-                        },
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.05f))
-                                .border(1.dp, c.hairline, CircleShape)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = onBack,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("Close", style = MaterialTheme.typography.labelLarge, color = c.textPrimary)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(CircleShape)
-                                .background(Brush.horizontalGradient(listOf(Color(0xFFE6C786), Color(0xFFC49F58))))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = onBack,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "Save",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color(0xFF14120E),
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
-
-                // SMS provenance card
                 val rawSms = txn.rawSms
                 if (!rawSms.isNullOrBlank()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(26.dp))
-                            .background(c.card.copy(alpha = 0.82f))
-                            .border(1.dp, c.hairline, RoundedCornerShape(26.dp))
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Rounded.Sms,
-                                contentDescription = null,
-                                tint = c.gold,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = (txn.bankName ?: "SMS").uppercase(),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.4.sp,
-                                ),
-                                color = c.textPrimary,
-                            )
-                            Spacer(Modifier.weight(1f))
-                            if (txn.smsDate != null) {
-                                Text(
-                                    text = formatShort(txn.smsDate!!),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = c.textSecondary,
-                                )
-                                Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.height(12.dp))
+                    SmsSection(
+                        txn = txn,
+                        rawSms = rawSms,
+                        currency = currency,
+                        reparse = reparse,
+                        onReparse = {
+                            reparse = ReparseUiState.Parsing
+                            scope.launch {
+                                reparse = when (val outcome = viewModel.reparseSms(txn.id)) {
+                                    is SmsReparseOutcome.Preview -> ReparseUiState.Suggestion(outcome)
+                                    is SmsReparseOutcome.Unavailable -> ReparseUiState.Message(outcome.message)
+                                }
                             }
-                            Text(
-                                text = "Parsed on-device",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = c.income,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(c.income.copy(alpha = 0.1f))
-                                    .border(1.dp, c.income.copy(alpha = 0.2f), CircleShape)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
-                        Text(
-                            text = rawSms,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                lineHeight = 19.sp,
-                            ),
-                            color = c.textSecondary,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.Black.copy(alpha = 0.25f))
-                                .border(1.dp, c.hairline, RoundedCornerShape(12.dp))
-                                .padding(14.dp),
-                        )
-                    }
+                        },
+                        onSavePreview = { parsed ->
+                            reparse = ReparseUiState.Saving
+                            scope.launch {
+                                val ok = viewModel.applyReparsedSms(txn.id, parsed)
+                                reparse = if (ok) {
+                                    ReparseUiState.Idle
+                                } else {
+                                    ReparseUiState.Message("Could not save the re-parsed transaction.")
+                                }
+                            }
+                        },
+                        onCancel = { reparse = ReparseUiState.Idle },
+                        onDismiss = { reparse = ReparseUiState.Idle },
+                    )
                 }
             }
         }
@@ -405,6 +307,7 @@ private fun Hero(
     currency: com.expensetracker.app.ui.feature.home.Currency,
     onSaveTitle: (String?) -> Unit,
     onSaveNote: (String?) -> Unit,
+    onSetType: (Boolean) -> Unit,
 ) {
     val c = AppTheme.colors
     val catColor = categoryColor(txn.category)
@@ -420,76 +323,30 @@ private fun Hero(
     LaunchedEffect(editingNote) { if (editingNote) noteFocus.requestFocus() }
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp),
+        horizontalAlignment = Alignment.Start,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.size(64.dp)) {
-                val r = size.minDimension / 2f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(c.secondary.copy(alpha = 0.28f), Color.Transparent),
-                        center = center,
-                        radius = r,
-                    ),
-                    radius = r,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Brush.verticalGradient(listOf(Color(0xFF25221F), Color(0xFF181513))))
-                    .border(1.dp, c.gold.copy(alpha = 0.25f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = categoryIcon(txn.category),
-                    contentDescription = null,
-                    tint = catColor,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-
-        Text(
-            text = "${if (txn.isIncome) "+" else "−"}${formatAmount(txn.amount, currency)}",
-            style = AppType.amount(30),
-            color = if (txn.isIncome) c.incomeBright else c.expense,
-        )
-
-        // Title — per-transaction name, edits inline
         if (editingTitle) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.025f))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(c.card.copy(alpha = 0.62f))
+                    .padding(start = 14.dp, end = 14.dp, top = 11.dp, bottom = 9.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Rounded.Edit,
-                        contentDescription = null,
-                        tint = c.gold.copy(alpha = 0.8f),
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "This transaction only",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                        color = c.textFaint,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                Text(
+                    text = "Transaction name",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = c.textMuted,
+                )
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                     if (titleText.isEmpty()) {
                         Text(
                             text = txn.title,
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 19.sp),
                             color = c.textFaint,
                         )
                     }
@@ -497,7 +354,11 @@ private fun Hero(
                         value = titleText,
                         onValueChange = { titleText = it },
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, color = c.textPrimary),
+                        textStyle = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.textPrimary,
+                        ),
                         cursorBrush = SolidColor(c.gold),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -506,118 +367,150 @@ private fun Hero(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (txn.customTitle != null) {
-                        Text(
+                        EdgeTextAction(
                             text = "Reset",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                             color = c.textMuted,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                ) {
-                                    titleText = ""
-                                    editingTitle = false
-                                    onSaveTitle(null)
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            onClick = {
+                                titleText = ""
+                                editingTitle = false
+                                onSaveTitle(null)
+                            },
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    Text(
+                    TextAction(
                         text = "Cancel",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.5.sp),
-                        color = c.textMuted,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) {
-                                titleText = txn.customTitle ?: ""
-                                editingTitle = false
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        color = c.textSecondary,
+                        onClick = {
+                            titleText = txn.customTitle ?: ""
+                            editingTitle = false
+                        },
                     )
-                    Text(
+                    Spacer(Modifier.width(4.dp))
+                    PrimaryAction(
                         text = "Save",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-                        color = c.gold,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) {
-                                editingTitle = false
-                                onSaveTitle(titleText.trim().ifBlank { null })
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        onClick = {
+                            editingTitle = false
+                            onSaveTitle(titleText.trim().ifBlank { null })
+                        },
                     )
                 }
             }
         } else {
-            Row(
+            Text(
+                text = txn.displayTitle,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 28.sp,
+                ),
+                color = c.textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .clip(CircleShape)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                     ) { editingTitle = true }
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(vertical = 2.dp),
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Text(
+                text = formatAmount(txn.amount, currency),
+                style = AppType.amount(38),
+                color = if (txn.isIncome) c.incomeBright else c.expense,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier.padding(bottom = 4.dp),
             ) {
                 Text(
-                    text = txn.displayTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
-                    color = c.textPrimary,
+                    text = heroDate(txn),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = c.textSecondary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    softWrap = false,
                 )
-                Spacer(Modifier.width(6.dp))
-                Icon(
-                    Icons.Rounded.Edit,
-                    contentDescription = "Rename transaction",
-                    tint = c.gold.copy(alpha = 0.75f),
-                    modifier = Modifier
-                        .size(13.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { editingTitle = true },
-                )
+                heroTime(txn)?.let { time ->
+                    Text(
+                        text = time,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = c.textMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
 
-        // Note — edits inline right under the title
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TypeSelector(isIncome = txn.isIncome, onSelect = onSetType)
+            Spacer(Modifier.width(12.dp))
+            if (!editingNote) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { editingNote = true }
+                        .padding(vertical = 5.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Text(
+                        text = manualNote ?: "Add note",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.5.sp),
+                        color = if (manualNote == null) c.textMuted else c.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
         if (editingNote) {
+            Spacer(Modifier.height(12.dp))
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.025f))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(c.card.copy(alpha = 0.62f))
+                    .padding(start = 14.dp, end = 14.dp, top = 11.dp, bottom = 9.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Rounded.StickyNote2,
                         contentDescription = null,
-                        tint = c.gold.copy(alpha = 0.8f),
-                        modifier = Modifier.size(13.dp),
+                        tint = c.gold.copy(alpha = 0.75f),
+                        modifier = Modifier.size(12.dp),
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
-                        text = "Private to you · this transaction only",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                        color = c.textFaint,
-                        modifier = Modifier.weight(1f),
+                        text = "Private note",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = c.textMuted,
                     )
                 }
                 Box(modifier = Modifier.fillMaxWidth()) {
@@ -635,128 +528,145 @@ private fun Hero(
                         cursorBrush = SolidColor(c.gold),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 38.dp, max = 76.dp)
+                            .heightIn(min = 34.dp, max = 80.dp)
                             .focusRequester(noteFocus),
                     )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (manualNote != null) {
-                        Text(
+                        EdgeTextAction(
                             text = "Clear",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                             color = c.expense,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                ) {
-                                    noteText = ""
-                                    editingNote = false
-                                    onSaveNote(null)
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            onClick = {
+                                noteText = ""
+                                editingNote = false
+                                onSaveNote(null)
+                            },
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    Text(
+                    TextAction(
                         text = "Cancel",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
-                        color = c.textMuted,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) {
-                                noteText = manualNote ?: ""
-                                editingNote = false
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        color = c.textSecondary,
+                        onClick = {
+                            noteText = manualNote ?: ""
+                            editingNote = false
+                        },
                     )
-                    Spacer(Modifier.width(2.dp))
-                    Text(
+                    Spacer(Modifier.width(4.dp))
+                    PrimaryAction(
                         text = "Save",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-                        color = c.gold,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) {
-                                editingNote = false
-                                onSaveNote(noteText.trim().ifBlank { null })
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        onClick = {
+                            editingNote = false
+                            onSaveNote(noteText.trim().ifBlank { null })
+                        },
                     )
                 }
             }
-        } else {
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { editingNote = true }
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Icons.Rounded.StickyNote2,
-                    contentDescription = null,
-                    tint = c.gold,
-                    modifier = Modifier.size(14.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = manualNote ?: "Add a note",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.5.sp),
-                    color = if (manualNote == null) c.textFaint else c.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(Modifier.width(6.dp))
-                Icon(
-                    Icons.Rounded.Edit,
-                    contentDescription = "Edit note",
-                    tint = c.gold.copy(alpha = 0.8f),
-                    modifier = Modifier
-                        .size(13.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { editingNote = true },
-                )
-            }
-        }
-
-        // Time pill
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(top = 2.dp),
-        ) {
-            Icon(Icons.Rounded.Schedule, contentDescription = null, tint = c.gold.copy(alpha = 0.8f), modifier = Modifier.size(12.dp))
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = heroTimestamp(txn),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                color = c.textSecondary,
-            )
         }
     }
 }
 
-/* --------------------------------- rows ---------------------------------- */
+@Composable
+private fun TextAction(
+    text: String,
+    color: Color,
+    bold: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 12.5.sp,
+            fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium,
+        ),
+        color = color,
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    )
+}
 
 @Composable
-private fun DetailRows(
+private fun EdgeTextAction(
+    text: String,
+    color: Color,
+    onClick: () -> Unit,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+        ),
+        color = color,
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(top = 6.dp, bottom = 6.dp, end = 10.dp),
+    )
+}
+
+@Composable
+private fun PrimaryAction(
+    text: String,
+    onClick: () -> Unit,
+) {
+    val c = AppTheme.colors
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(c.gold)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 13.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = c.canvas,
+            maxLines = 1,
+        )
+    }
+}
+
+/* -------------------------------- sections -------------------------------- */
+
+@Composable
+private fun SectionLabel(text: String) {
+    val c = AppTheme.colors
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium.copy(
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+        ),
+        color = c.textMuted,
+        modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun DetailsSection(
     txn: Transaction,
     categoryRule: Category?,
     reminder: ReminderEntity?,
@@ -771,81 +681,41 @@ private fun DetailRows(
     val c = AppTheme.colors
     val catColor = categoryColor(txn.category)
     var excluded by remember(txn.isExcluded) { mutableStateOf(txn.isExcluded) }
-    var deleteArmed by remember { mutableStateOf(false) }
-
-    LaunchedEffect(deleteArmed) {
-        if (deleteArmed) {
-            delay(2500)
-            deleteArmed = false
-        }
-    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(Color.Black.copy(alpha = 0.18f)),
+            .clip(RoundedCornerShape(22.dp))
+            .background(c.card.copy(alpha = 0.55f))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         DetailRow(
-            icon = Icons.Rounded.Restaurant,
+            icon = Icons.Rounded.Category,
             tint = catColor,
             title = "Category",
             subtitle = txn.category.displayName,
             onClick = onCategory,
             trailing = {
                 if (categoryRule != null) {
-                    QuietTag(text = "Rules", color = c.gold)
+                    StatusLabel(text = "Rule", color = c.gold)
                     Spacer(Modifier.width(8.dp))
                 }
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = c.textFaint, modifier = Modifier.size(18.dp))
-            },
-        )
-
-        if (categoryRule != null) {
-            DetailRow(
-                icon = Icons.Rounded.AutoAwesome,
-                tint = c.gold,
-                title = "Category rule",
-                subtitle = if (txn.categoryExempt) "Keeping its own category" else "Inherits merchant rule",
-                onClick = { onToggleCategoryExempt(!txn.categoryExempt) },
-                trailing = {
-                    Pill(
-                        text = if (txn.categoryExempt) "Keeping own" else "Following rule",
-                        dotColor = if (txn.categoryExempt) c.gold else c.income,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Icon(Icons.Rounded.SyncAlt, contentDescription = null, tint = c.textFaint, modifier = Modifier.size(18.dp))
-                },
-            )
-        }
-
-        DetailRow(
-            icon = Icons.Rounded.Store,
-            tint = c.gold,
-            title = "Merchant Alias",
-            subtitle = if (txn.alias != null) "Renames all imports" else "Applies to all imports",
-            onClick = onAlias,
-            trailing = {
-                Text(
-                    text = txn.alias ?: "Not set",
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp),
-                    color = if (txn.alias == null) c.textFaint else c.goldSoft,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 104.dp),
+                Icon(
+                    Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = c.textFaint,
+                    modifier = Modifier.size(18.dp),
                 )
-                Spacer(Modifier.width(6.dp))
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = c.textFaint, modifier = Modifier.size(18.dp))
             },
         )
 
         DetailRow(
             icon = Icons.Rounded.CreditCard,
-            tint = c.gold,
+            tint = c.textSecondary,
             title = "Bank / Card",
             subtitle = bankLine(txn),
             subtitleSingleLine = false,
-            onClick = {},
+            onClick = null,
             trailing = {},
         )
 
@@ -859,14 +729,76 @@ private fun DetailRows(
                 if (reminder != null) {
                     Text(
                         text = "%02d:%02d".format(reminder.hour, reminder.minute),
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.5.sp),
                         color = c.goldSoft,
                     )
                     Spacer(Modifier.width(6.dp))
                 }
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = c.textFaint, modifier = Modifier.size(18.dp))
+                Icon(
+                    Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = c.textFaint,
+                    modifier = Modifier.size(18.dp),
+                )
             },
         )
+    }
+
+    Spacer(Modifier.height(12.dp))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(c.card.copy(alpha = 0.55f))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        DetailRow(
+            icon = Icons.Rounded.Store,
+            tint = c.gold,
+            title = "Merchant alias",
+            subtitle = if (txn.alias != null) "Renames all imports" else "Applies to all imports",
+            onClick = onAlias,
+            trailing = {
+                Text(
+                    text = txn.alias ?: "Not set",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.5.sp),
+                    color = if (txn.alias == null) c.textFaint else c.goldSoft,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 104.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = c.textFaint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+        )
+
+        if (categoryRule != null) {
+            DetailRow(
+                icon = Icons.Rounded.AutoAwesome,
+                tint = c.gold,
+                title = "Category rule",
+                subtitle = if (txn.categoryExempt) "Keeping its own category" else "Inherits merchant rule",
+                onClick = { onToggleCategoryExempt(!txn.categoryExempt) },
+                trailing = {
+                    StatusLabel(
+                        text = if (txn.categoryExempt) "Own category" else "Following rule",
+                        color = if (txn.categoryExempt) c.gold else c.income,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        Icons.Rounded.SyncAlt,
+                        contentDescription = null,
+                        tint = c.textFaint,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+            )
+        }
 
         DetailRow(
             icon = Icons.Rounded.VisibilityOff,
@@ -889,40 +821,300 @@ private fun DetailRows(
             },
         )
 
-        val rose = Color(0xFFE57373)
+        DeleteAction(onDelete = onDelete)
+    }
+}
+
+@Composable
+private fun SmsSection(
+    txn: Transaction,
+    rawSms: String,
+    currency: com.expensetracker.app.ui.feature.home.Currency,
+    reparse: ReparseUiState,
+    onReparse: () -> Unit,
+    onSavePreview: (com.expensetracker.app.sms.ParsedSmsTransaction) -> Unit,
+    onCancel: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = AppTheme.colors
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(c.card.copy(alpha = 0.55f))
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) {
-                    if (deleteArmed) onDelete() else deleteArmed = true
-                }
-                .padding(horizontal = 16.dp, vertical = 13.dp),
+                .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(rose.copy(alpha = 0.10f))
-                    .border(1.dp, rose.copy(alpha = 0.16f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = rose, modifier = Modifier.size(19.dp))
-            }
-            Spacer(Modifier.width(12.dp))
             Text(
-                text = if (deleteArmed) "Tap again to confirm" else "Delete transaction",
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, fontWeight = FontWeight.Medium),
-                color = rose,
+                text = txn.bankName ?: "SMS",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                ),
+                color = c.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = rose.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
+            if (txn.smsDate != null) {
+                Text(
+                    text = formatShort(txn.smsDate!!),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = c.textMuted,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Spacer(Modifier.width(10.dp))
+            }
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(c.income),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = "On-device",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = c.income,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = rawSms,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                lineHeight = 19.sp,
+            ),
+            color = c.textSecondary,
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
+
+        Spacer(Modifier.height(12.dp))
+        when (reparse) {
+            is ReparseUiState.Suggestion -> {
+                val preview = reparse.preview
+                val parsed = preview.parsed
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = c.gold,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Re-parsed with ${LocalModelStore.parserModel(context)?.displayName ?: "local model"}",
+                            color = c.gold,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ReparseRow("Amount", formatAmount(parsed.amount, currency))
+                        ReparseRow(
+                            "Type",
+                            if (parsed.type == TransactionType.CREDIT) "Income · Credit" else "Expense · Debit",
+                        )
+                        ReparseRow("Merchant", parsed.description)
+                        ReparseRow("Category", preview.category.displayName)
+                        ReparseRow(
+                            "Date",
+                            parsed.date.format(DateTimeFormatter.ofPattern("d MMM yyyy")),
+                        )
+                        ReparseRow("Bank", preview.accountLabel)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Not saved until you tap Save",
+                            color = c.textMuted,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextAction(text = "Cancel", color = c.textSecondary, onClick = onCancel)
+                        Spacer(Modifier.width(2.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(c.gold)
+                                .clickable(onClick = { onSavePreview(parsed) })
+                                .padding(horizontal = 15.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                "Save",
+                                color = c.canvas,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            is ReparseUiState.Message -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = reparse.text,
+                        color = c.textSecondary,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextAction(text = "Dismiss", color = c.gold, onClick = onDismiss)
+                    }
+                }
+            }
+
+            else -> {
+                val busy = reparse is ReparseUiState.Parsing || reparse is ReparseUiState.Saving
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(enabled = !busy, onClick = onReparse)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(13.dp),
+                                color = c.gold,
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(
+                                Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = c.gold,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        val label = when {
+                            reparse is ReparseUiState.Parsing -> "Re-parsing…"
+                            reparse is ReparseUiState.Saving -> "Saving…"
+                            else -> "Re-parse SMS"
+                        }
+                        Text(
+                            text = label,
+                            color = c.gold,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
         }
     }
 }
+
+@Composable
+private fun ReparseRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+    ) {
+        val c = AppTheme.colors
+        Text(
+            text = label,
+            color = c.textMuted,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.width(68.dp),
+        )
+        Text(
+            text = value,
+            color = c.textPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            lineHeight = 18.sp,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun DeleteAction(onDelete: () -> Unit) {
+    val c = AppTheme.colors
+    val rose = Color(0xFFE57373)
+    var deleteArmed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(deleteArmed) {
+        if (deleteArmed) {
+            delay(2500)
+            deleteArmed = false
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                if (deleteArmed) onDelete() else deleteArmed = true
+            }
+            .padding(horizontal = 4.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Rounded.DeleteOutline,
+            contentDescription = null,
+            tint = rose,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(14.dp))
+        Text(
+            text = if (deleteArmed) "Tap again to confirm" else "Delete transaction",
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            color = rose,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/* ---------------------------------- rows ---------------------------------- */
 
 @Composable
 private fun DetailRow(
@@ -930,52 +1122,48 @@ private fun DetailRow(
     tint: Color,
     title: String,
     subtitle: String?,
-    badge: String? = null,
     subtitleSingleLine: Boolean = true,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     trailing: @Composable () -> Unit,
 ) {
     val c = AppTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onClick,
+                        )
+                } else {
+                    Modifier
+                }
             )
-            .padding(horizontal = 16.dp, vertical = 15.dp),
+            .padding(horizontal = 4.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(tint.copy(alpha = 0.10f))
-                .border(1.dp, tint.copy(alpha = 0.18f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
-        }
-        Spacer(Modifier.width(12.dp))
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = c.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (badge != null) {
-                    Spacer(Modifier.width(6.dp))
-                    QuietTag(text = badge, color = c.gold)
-                }
-            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = c.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
@@ -991,42 +1179,81 @@ private fun DetailRow(
     }
 }
 
-/** Bare tinted label: no outline, no fill weight. */
 @Composable
-private fun QuietTag(text: String, color: Color) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
-        color = color,
-        maxLines = 1,
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(color.copy(alpha = 0.09f))
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-    )
-}
-
-@Composable
-private fun Pill(text: String, dotColor: Color) {
-    val c = AppTheme.colors
-    Row(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.05f))
-            .padding(horizontal = 9.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+private fun StatusLabel(text: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
                 .size(5.dp)
                 .clip(CircleShape)
-                .background(dotColor),
+                .background(color),
         )
         Spacer(Modifier.width(5.dp))
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-            color = c.goldSoft,
+            color = color,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun TypeSelector(
+    isIncome: Boolean,
+    onSelect: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.045f))
+            .padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val c = AppTheme.colors
+        TypeChip(
+            text = "Expense",
+            selected = !isIncome,
+            activeColor = c.expense,
+            onClick = { onSelect(false) },
+        )
+        TypeChip(
+            text = "Income",
+            selected = isIncome,
+            activeColor = c.incomeBright,
+            onClick = { onSelect(true) },
+        )
+    }
+}
+
+@Composable
+private fun TypeChip(
+    text: String,
+    selected: Boolean,
+    activeColor: Color,
+    onClick: () -> Unit,
+) {
+    val c = AppTheme.colors
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (selected) activeColor.copy(alpha = 0.16f) else Color.Transparent)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 13.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (selected) activeColor else c.textMuted,
+            maxLines = 1,
         )
     }
 }
@@ -1036,38 +1263,43 @@ private fun WarmSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     val c = AppTheme.colors
     Box(
         modifier = Modifier
-            .size(width = 48.dp, height = 26.dp)
+            .size(width = 44.dp, height = 24.dp)
             .clip(CircleShape)
-            .background(if (checked) c.secondary else Color(0xFF25221F))
-            .border(1.dp, if (checked) c.secondary else c.hairline, CircleShape)
+            .background(if (checked) c.secondary else c.cardRaised)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = { onCheckedChange(!checked) },
             )
-            .padding(2.dp),
+            .padding(3.dp),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Box(
             modifier = Modifier
-                .size(20.dp)
+                .size(18.dp)
                 .clip(CircleShape)
-                .background(if (checked) c.canvas else c.textFaint),
+                .background(if (checked) c.canvas else c.textMuted),
         )
     }
 }
 
 /* -------------------------------- helpers -------------------------------- */
 
-private fun heroTimestamp(txn: Transaction): String {
+private fun heroDate(txn: Transaction): String {
     val millis = txn.smsDate
     return if (millis != null) {
         Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
-            .format(DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a"))
+            .format(DateTimeFormatter.ofPattern("d MMM yyyy"))
     } else {
         txn.date.format(DateTimeFormatter.ofPattern("d MMM yyyy"))
     }
 }
+
+private fun heroTime(txn: Transaction): String? =
+    txn.smsDate?.let {
+        Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("h:mm a"))
+    }
 
 private fun formatShort(millis: Long): String =
     Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())

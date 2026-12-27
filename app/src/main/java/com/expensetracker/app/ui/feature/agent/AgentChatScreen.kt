@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -58,18 +59,23 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -91,6 +97,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -127,13 +134,15 @@ import com.expensetracker.app.ai.AgentStep
 import com.expensetracker.app.ai.AgentStepKind
 import com.expensetracker.app.ai.AgentViewModel
 import com.expensetracker.app.ui.components.GlassCard
+import com.expensetracker.app.ui.components.WarmBackdrop
 import com.expensetracker.app.ui.components.rememberSheetProgress
 import com.expensetracker.app.ui.components.MarkdownBlock
 import com.expensetracker.app.ui.components.MarkdownTable
 import com.expensetracker.app.ui.components.splitMarkdownByTables
 import com.expensetracker.app.ui.theme.AppTheme
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AgentChatScreen(
@@ -174,6 +183,21 @@ fun AgentChatScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    // Reopening the chat restores the latest saved session and lands on its
+    // last message, so the conversation is ready to continue immediately.
+    LaunchedEffect(Unit) {
+        viewModel.resumeLastSession()
+        snapshotFlow { listState.layoutInfo.totalItemsCount }
+            .filter { it > 0 }
+            .first()
+        listState.scrollToLatest(animate = false)
+    }
+
+    val latest = messages.lastOrNull()
+    LaunchedEffect(messages.size, isLoading, latest?.text, latest?.reasoning, latest?.isRunning) {
+        listState.scrollToLatest()
+    }
+
     // The sheet carries the model picker, so fetch the list when it opens.
     LaunchedEffect(showThinkingSheet) {
         if (showThinkingSheet && availableModels.isEmpty() && !loadingModels) {
@@ -203,7 +227,9 @@ fun AgentChatScreen(
         }
     }
 
-    Scaffold(
+    Box(modifier = Modifier.fillMaxSize()) {
+        WarmBackdrop()
+        Scaffold(
         topBar = {
             TopAppBar(
                 title = {
@@ -220,16 +246,14 @@ fun AgentChatScreen(
                         Text(
                             text = "Agent",
                             color = colors.textPrimary,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium,
                         )
                         if (!isEnabled) {
                             Text(
-                                text = "SETUP",
-                                color = colors.textFaint,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.8.sp,
+                                text = "Setup needed",
+                                color = colors.textMuted,
+                                fontSize = 12.sp,
                             )
                         }
                     }
@@ -248,10 +272,10 @@ fun AgentChatScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_arrow_left),
+                            painter = painterResource(R.drawable.ic_back_arrow),
                             contentDescription = "Back",
                             tint = colors.gold,
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(21.dp),
                         )
                     }
                 },
@@ -265,15 +289,15 @@ fun AgentChatScreen(
                                 indication = null,
                             ) {
                                 viewModel.startNewSession()
-                                scope.launch { listState.animateScrollToItem(0) }
+                                scope.launch { listState.scrollToItem(0) }
                             },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_compose),
+                            painter = painterResource(R.drawable.ic_chat_new),
                             contentDescription = "New conversation",
                             tint = colors.gold,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                     Box(
@@ -290,10 +314,10 @@ fun AgentChatScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_history_modern),
+                            painter = painterResource(R.drawable.ic_history_filled),
                             contentDescription = "Chat history",
                             tint = colors.gold,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                     Box(
@@ -309,19 +333,19 @@ fun AgentChatScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_tune_sliders),
+                            painter = painterResource(R.drawable.ic_sliders_filled),
                             contentDescription = "AI settings",
                             tint = colors.gold,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = colors.canvas,
+                    containerColor = Color.Transparent,
                 ),
             )
         },
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         bottomBar = {
             Column(
                 modifier = Modifier
@@ -336,8 +360,7 @@ fun AgentChatScreen(
                         .fillMaxWidth()
                         .heightIn(max = 220.dp)
                         .clip(RoundedCornerShape(26.dp))
-                        .background(colors.cardRaised.copy(alpha = 0.94f))
-                        .border(1.dp, colors.gold.copy(alpha = 0.16f), RoundedCornerShape(26.dp))
+                        .background(colors.cardRaised.copy(alpha = 0.92f))
                         .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -381,11 +404,11 @@ fun AgentChatScreen(
                         Box {
                             Row(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (reasoningEffort == "auto") colors.card.copy(alpha = 0.6f)
-                                        else colors.gold.copy(alpha = 0.14f)
+                                        if (reasoningEffort == "auto") colors.card.copy(alpha = 0.7f)
+                                        else colors.gold.copy(alpha = 0.16f)
                                     )
                                     .clickable(
                                         enabled = isEnabled && !isLoading,
@@ -396,10 +419,10 @@ fun AgentChatScreen(
                                 horizontalArrangement = Arrangement.Center,
                             ) {
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_brain),
+                                    imageVector = Icons.Rounded.Psychology,
                                     contentDescription = "Thinking level",
                                     tint = if (reasoningEffort == "auto") colors.textMuted else colors.gold,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
@@ -419,7 +442,7 @@ fun AgentChatScreen(
 
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(36.dp)
                                 .alpha(if (isRunning || (isEnabled && !isLoading && input.isNotBlank())) 1f else 0.48f)
                                 .then(
                                     if (isRunning) {
@@ -441,17 +464,16 @@ fun AgentChatScreen(
                                         } else if (input.isNotBlank()) {
                                             viewModel.sendMessage(input)
                                             input = ""
-                                            scope.launch { listState.animateScrollToItem(messages.size) }
                                         }
                                     },
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = painterResource(if (isRunning) R.drawable.ic_stop else R.drawable.ic_arrow_up),
+                                imageVector = if (isRunning) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
                                 contentDescription = if (isRunning) "Stop" else "Send",
                                 tint = if (isRunning) colors.expense else colors.canvas,
-                                modifier = Modifier.size(17.dp),
+                                modifier = Modifier.size(if (isRunning) 20.dp else 19.dp),
                             )
                         }
                     }
@@ -464,10 +486,10 @@ fun AgentChatScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-            .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item { Spacer(Modifier.height(4.dp)) }
+            item { Spacer(Modifier.height(6.dp)) }
 
             if (messages.isEmpty()) {
                 item {
@@ -475,17 +497,16 @@ fun AgentChatScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(24.dp))
-                            .background(colors.card.copy(alpha = 0.58f))
-                            .border(1.dp, colors.gold.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
-                            .padding(18.dp),
+                            .background(colors.cardRaised.copy(alpha = 0.55f))
+                            .padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Your finance companion", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Your finance companion", color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            "Ask about spending, categories, merchants, or accounts. Set up an AI connection to enable replies.",
+                            "Ask about spending, categories, merchants, or accounts. Connect an AI provider in settings to enable replies.",
                             color = colors.textMuted,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
+                            fontSize = 14.sp,
+                            lineHeight = 21.sp,
                         )
                     }
                 }
@@ -499,14 +520,13 @@ fun AgentChatScreen(
                                 text = suggestion,
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(colors.card.copy(alpha = 0.72f))
-                                    .border(1.dp, colors.gold.copy(alpha = 0.14f), CircleShape)
+                                    .background(colors.cardRaised.copy(alpha = 0.7f))
                                     .clickable {
                                         if (isEnabled) viewModel.sendMessage(suggestion) else onOpenSettings()
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                color = colors.textMuted,
-                                fontSize = 11.sp,
+                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                                color = colors.textSecondary,
+                                fontSize = 13.sp,
                                 maxLines = 1,
                             )
                         }
@@ -523,10 +543,11 @@ fun AgentChatScreen(
             }
 
             if (isLoading) {
-                item { TypingIndicator() }
+                item { RunActivity(steps = emptyList(), isStreaming = true, totalMillis = null) }
             }
 
             item { Spacer(Modifier.height(8.dp)) }
+        }
         }
     }
 
@@ -991,19 +1012,18 @@ private fun MessageBubble(
         if (isUser) {
             Text(
                 text = msg.text,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
+                fontSize = 14.5.sp,
+                lineHeight = 21.sp,
                 color = textColor,
                 modifier = Modifier
                     .wrapContentWidth()
-                    .widthIn(max = 280.dp)
-                    .background(bg, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .widthIn(max = 300.dp)
+                    .background(bg, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp))
+                    .padding(horizontal = 15.dp, vertical = 11.dp),
             )
         } else {
             Column(
-                modifier = Modifier
-                    .widthIn(max = 320.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 val runSteps = remember(msg.steps, msg.reasoning) {
                     if (msg.steps.isNotEmpty()) {
@@ -1026,58 +1046,57 @@ private fun MessageBubble(
                         isStreaming = isStreaming,
                         totalMillis = msg.reasoningMillis,
                     )
-                    if (msg.text.isNotBlank()) Spacer(Modifier.height(8.dp))
+                    if (msg.text.isNotBlank()) Spacer(Modifier.height(10.dp))
                 }
 
                 if (msg.text.isNotBlank()) {
                     val segments = remember(msg.text) { splitMarkdownByTables(msg.text) }
                     Column(
-                        modifier = Modifier
-                            .widthIn(max = 320.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         segments.forEachIndexed { idx, segment ->
+                            if (idx > 0) Spacer(Modifier.height(12.dp))
                             when (segment) {
                                 is MarkdownBlock.Text -> {
                                     if (segment.content.isNotBlank()) {
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             androidx.compose.material3.LocalTextStyle provides TextStyle(
-                                                fontSize = 13.sp,
-                                                lineHeight = 18.sp,
-                color = colors.textPrimary.copy(alpha = 0.88f),
+                                                fontSize = 15.sp,
+                                                lineHeight = 22.sp,
+                                                color = colors.textPrimary.copy(alpha = 0.94f),
                                             ),
                                         ) {
                                             com.mikepenz.markdown.m3.Markdown(
                                                 content = segment.content,
                                                 modifier = Modifier.fillMaxWidth(),
                                                 colors = com.mikepenz.markdown.m3.markdownColor(
-                                                text = colors.textPrimary.copy(alpha = 0.88f),
-                                                codeText = colors.gold,
-                                                codeBackground = colors.canvas,
-                                                dividerColor = colors.textMuted.copy(alpha = 0.18f),
+                                                    text = colors.textPrimary.copy(alpha = 0.94f),
+                                                    codeText = colors.goldSoft,
+                                                    codeBackground = colors.cardRaised.copy(alpha = 0.8f),
+                                                    dividerColor = colors.hairline,
                                                 ),
                                                 typography = com.mikepenz.markdown.m3.markdownTypography(
-                                                    text = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, color = colors.textPrimary.copy(alpha = 0.85f)),
-                                                    paragraph = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = colors.textPrimary.copy(alpha = 0.9f)),
-                                                    h1 = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary),
-                                                    h2 = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary),
-                                                    h3 = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary),
-                                                    h4 = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary.copy(alpha = 0.9f)),
-                                                    h5 = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary.copy(alpha = 0.9f)),
-                                                    h6 = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.textMuted),
-                                                    bullet = TextStyle(fontSize = 14.sp, color = colors.textPrimary.copy(alpha = 0.85f)),
-                                                    list = TextStyle(fontSize = 14.sp, color = colors.textPrimary.copy(alpha = 0.85f)),
-                                                    ordered = TextStyle(fontSize = 14.sp, color = colors.textPrimary.copy(alpha = 0.85f)),
-                                                    code = TextStyle(fontSize = 12.sp, color = colors.gold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                                                    inlineCode = TextStyle(fontSize = 12.sp, color = colors.gold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                                                    quote = TextStyle(fontSize = 13.sp, color = colors.textMuted, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
-                                                    link = TextStyle(fontSize = 14.sp, color = colors.gold, fontWeight = FontWeight.Medium),
+                                                    text = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = colors.textPrimary.copy(alpha = 0.94f)),
+                                                    paragraph = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = colors.textPrimary.copy(alpha = 0.94f)),
+                                                    h1 = TextStyle(fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary),
+                                                    h2 = TextStyle(fontSize = 16.5.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary),
+                                                    h3 = TextStyle(fontSize = 15.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary),
+                                                    h4 = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary),
+                                                    h5 = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary),
+                                                    h6 = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = colors.textMuted),
+                                                    bullet = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = colors.textPrimary.copy(alpha = 0.92f)),
+                                                    list = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = colors.textPrimary.copy(alpha = 0.92f)),
+                                                    ordered = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = colors.textPrimary.copy(alpha = 0.92f)),
+                                                    code = TextStyle(fontSize = 13.sp, lineHeight = 19.sp, color = colors.goldSoft, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                                                    inlineCode = TextStyle(fontSize = 13.5.sp, color = colors.goldSoft, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                                                    quote = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = colors.textMuted, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+                                                    link = TextStyle(fontSize = 15.sp, color = colors.gold, fontWeight = FontWeight.Medium),
                                                 ),
                                             )
                                         }
                                     }
                                 }
                                 is MarkdownBlock.Table -> {
-                                    if (idx > 0) Spacer(Modifier.height(8.dp))
                                     MarkdownTable(
                                         headers = segment.headers,
                                         rows = segment.rows,
@@ -1110,10 +1129,10 @@ private fun ErrorState(detail: String, onRetry: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_alert_circle),
+                imageVector = Icons.Rounded.Warning,
                 contentDescription = null,
                 tint = colors.expense.copy(alpha = 0.9f),
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(16.dp),
             )
             Text(
                 text = "Couldn't complete that",
@@ -1150,10 +1169,10 @@ private fun ErrorState(detail: String, onRetry: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_refresh),
+                imageVector = Icons.Rounded.Refresh,
                 contentDescription = null,
                 tint = colors.gold,
-                modifier = Modifier.size(13.dp),
+                modifier = Modifier.size(14.dp),
             )
             Text(
                 text = "Retry",
@@ -1180,6 +1199,13 @@ private fun friendlyError(detail: String): String {
             "The provider had a server error. Retry in a moment."
         else -> detail.take(220)
     }
+}
+
+private suspend fun LazyListState.scrollToLatest(animate: Boolean = false) {
+    val count = layoutInfo.totalItemsCount
+    if (count <= 0) return
+    val target = (count - 1).coerceAtLeast(0)
+    if (animate) animateScrollToItem(target) else scrollToItem(target)
 }
 
 @Composable
@@ -1218,11 +1244,11 @@ private fun RunActivity(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_brain),
+                imageVector = Icons.Rounded.Psychology,
                 contentDescription = null,
                 tint = colors.gold.copy(alpha = if (isStreaming) 0.9f else 0.6f),
                 modifier = Modifier
-                    .size(13.dp)
+                    .size(16.dp)
                     .graphicsLayer { alpha = if (isStreaming) 0.6f + shimmer * 0.4f else 0.6f },
             )
             Text(
@@ -1230,16 +1256,10 @@ private fun RunActivity(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 style = if (isStreaming) {
-                    TextStyle(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                colors.textMuted.copy(alpha = 0.55f),
-                                colors.goldSoft,
-                                colors.textMuted.copy(alpha = 0.55f),
-                            ),
-                            start = Offset(shimmer * 260f - 90f, 0f),
-                            end = Offset(shimmer * 260f - 90f + 150f, 0f),
-                        ),
+                    thinkingShimmerStyle(
+                        progress = shimmer,
+                        base = colors.textMuted.copy(alpha = 0.55f),
+                        highlight = colors.goldSoft,
                     )
                 } else {
                     TextStyle(color = colors.textMuted.copy(alpha = 0.85f))
@@ -1261,48 +1281,58 @@ private fun RunActivity(
                 }
             }
         } else if (isStreaming) {
-            Spacer(Modifier.height(6.dp))
             val live = steps.lastOrNull { it.isRunning }
-            val labelText = if (live?.kind == AgentStepKind.TOOL) live.label else null
-            if (labelText != null) {
+            val toolLine = if (live?.kind == AgentStepKind.TOOL) live.label else null
+            val detail = when (live?.kind) {
+                AgentStepKind.THINKING -> live.detail
+                else -> steps.lastOrNull { it.kind == AgentStepKind.THINKING }?.detail
+            }.orEmpty()
+            val liveLines = detail
+                .lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .toList()
+                .takeLast(2)
+
+            Spacer(Modifier.height(6.dp))
+
+            if (toolLine != null) {
                 Text(
-                    text = "$labelText…",
-                    fontSize = 12.5.sp,
+                    text = toolLine,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
                     color = colors.textFaint,
                 )
                 Spacer(Modifier.height(4.dp))
             }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ShimmerLine(fraction = 0.92f, progress = shimmer)
-                ShimmerLine(fraction = 0.58f, progress = (shimmer + 0.35f) % 1f)
+
+            liveLines.forEachIndexed { index, line ->
+                if (index > 0) Spacer(Modifier.height(4.dp))
+                Text(
+                    text = line,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = colors.textFaint.copy(alpha = 0.3f),
+                )
             }
         }
     }
 }
 
-@Composable
-private fun ShimmerLine(fraction: Float, progress: Float) {
-    val colors = AppTheme.colors
-    val density = LocalDensity.current
-    val widthPx = with(density) { 320.dp.toPx() }
-    val bandPx = with(density) { 150.dp.toPx() }
-    val start = -bandPx + (widthPx + bandPx) * progress
-    Box(
-        modifier = Modifier
-            .fillMaxWidth(fraction)
-            .height(10.dp)
-            .clip(RoundedCornerShape(5.dp))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        colors.textFaint.copy(alpha = 0.18f),
-                        colors.goldSoft.copy(alpha = 0.5f),
-                        colors.textFaint.copy(alpha = 0.18f),
-                    ),
-                    start = Offset(start, 0f),
-                    end = Offset(start + bandPx, 0f),
-                ),
-            ),
+private fun thinkingShimmerStyle(
+    progress: Float,
+    base: Color,
+    highlight: Color,
+    delay: Float = 0f,
+): TextStyle {
+    val sweep = (progress + delay) % 1f
+    val start = -170f + sweep * 520f
+    return TextStyle(
+        brush = Brush.linearGradient(
+            colors = listOf(base, highlight, base),
+            start = Offset(start, 0f),
+            end = Offset(start + 220f, 0f),
+        ),
     )
 }
 
@@ -1316,10 +1346,10 @@ private fun RunStepRow(step: AgentStep) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_check),
+                    imageVector = Icons.Rounded.Check,
                     contentDescription = null,
                     tint = colors.income,
-                    modifier = Modifier.size(12.dp),
+                    modifier = Modifier.size(13.dp),
                 )
                 Text(
                     text = step.label,
@@ -1342,7 +1372,7 @@ private fun RunStepRow(step: AgentStep) {
             if (step.detail.isNotBlank()) {
                 Text(
                     text = step.detail.trim(),
-                    fontSize = 12.5.sp,
+                    fontSize = 13.sp,
                     lineHeight = 18.sp,
                     color = colors.textSecondary.copy(alpha = 0.72f),
                 )
@@ -1360,56 +1390,6 @@ private fun thinkingDuration(millis: Long): String {
     }
 }
 
-@Composable
-private fun TypingIndicator() {
-    val colors = AppTheme.colors
-    val transition = rememberInfiniteTransition(label = "thinking")
-    val shimmer by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Restart),
-        label = "shimmer",
-    )
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(2600), RepeatMode.Restart),
-        label = "rotation",
-    )
-    val sweep = shimmer * 420f - 160f
-
-    Row(
-        modifier = Modifier.padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_brain),
-            contentDescription = null,
-            tint = colors.gold.copy(alpha = 0.8f),
-            modifier = Modifier
-                .size(16.dp)
-                .graphicsLayer { rotationZ = rotation },
-        )
-        Text(
-            text = "Thinking…",
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
-            style = TextStyle(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        colors.textMuted,
-                        colors.goldSoft,
-                        colors.textMuted,
-                    ),
-                    start = Offset(sweep, 0f),
-                    end = Offset(sweep + 220f, 0f),
-                ),
-            ),
-        )
-    }
-}
-
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1423,6 +1403,7 @@ private fun SessionsListSheet(
     onSearch: (String) -> Unit,
 ) {
     var search by remember { mutableStateOf("") }
+    val colors = AppTheme.colors
 
     BackHandler { onDismiss() }
 
@@ -1430,15 +1411,22 @@ private fun SessionsListSheet(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .background(MaterialTheme.colorScheme.background),
+            .background(colors.canvas),
     ) {
         TopAppBar(
-            title = { Text("Chat History") },
+            title = {
+                Text(
+                    "Chat history",
+                    color = colors.textPrimary,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            },
             navigationIcon = {
                 Box(
                     modifier = Modifier
-                        .padding(start = 12.dp)
-                        .size(36.dp)
+                        .padding(start = 8.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -1447,14 +1435,14 @@ private fun SessionsListSheet(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = colors.gold, modifier = Modifier.size(22.dp))
                 }
             },
             actions = {
                 Box(
                     modifier = Modifier
-                        .padding(end = 12.dp)
-                        .size(36.dp)
+                        .padding(end = 10.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -1463,11 +1451,11 @@ private fun SessionsListSheet(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "New chat")
+                    Icon(Icons.Rounded.EditNote, contentDescription = "New chat", tint = colors.gold, modifier = Modifier.size(21.dp))
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = colors.canvas,
             ),
         )
 
@@ -1491,9 +1479,15 @@ private fun SessionsListSheet(
                 )
             },
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Color(0xFF7C3AED),
-                unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f),
-                cursorColor = Color(0xFF7C3AED),
+                focusedBorderColor = colors.gold,
+                unfocusedBorderColor = colors.hairline,
+                focusedTextColor = colors.textPrimary,
+                unfocusedTextColor = colors.textPrimary,
+                cursorColor = colors.gold,
+                focusedContainerColor = colors.cardRaised.copy(alpha = 0.6f),
+                unfocusedContainerColor = colors.cardRaised.copy(alpha = 0.6f),
+                focusedPlaceholderColor = colors.textMuted,
+                unfocusedPlaceholderColor = colors.textMuted,
             ),
             shape = RoundedCornerShape(24.dp),
         )
@@ -1509,20 +1503,20 @@ private fun SessionsListSheet(
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f),
-                        modifier = Modifier.size(56.dp),
+                        tint = colors.textFaint.copy(alpha = 0.6f),
+                        modifier = Modifier.size(48.dp),
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
                         text = "No chats yet",
                         fontSize = 15.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                        color = colors.textMuted,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Start a conversation with the AI agent",
+                        text = "Start a conversation with the agent",
                         fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
+                        color = colors.textFaint,
                     )
                 }
             }
@@ -1558,6 +1552,7 @@ private fun SessionItem(
     onDelete: () -> Unit,
 ) {
     val timeAgo = formatTimeAgo(session.updatedAt)
+    val colors = AppTheme.colors
 
     GlassCard(
         modifier = Modifier
@@ -1567,10 +1562,10 @@ private fun SessionItem(
                 indication = null,
                 onClick = onClick,
             ),
-        shape = RoundedCornerShape(14.dp),
-        tint = if (isActive) Color(0xFF7C3AED) else Color.White,
-        tintAlpha = if (isActive) 0.08f else 0.04f,
-        borderAlpha = if (isActive) 0.15f else 0.06f,
+        shape = RoundedCornerShape(18.dp),
+        tint = if (isActive) colors.gold else colors.textMuted,
+        tintAlpha = if (isActive) 0.10f else 0.04f,
+        borderAlpha = 0f,
     ) {
         Row(
             modifier = Modifier
@@ -1583,15 +1578,15 @@ private fun SessionItem(
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(
-                        if (isActive) Color(0xFF7C3AED).copy(alpha = 0.15f)
-                        else Color.White.copy(alpha = 0.05f),
+                        if (isActive) colors.gold.copy(alpha = 0.14f)
+                        else colors.cardRaised.copy(alpha = 0.5f),
                     ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
                     contentDescription = null,
-                    tint = if (isActive) Color(0xFF7C3AED) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                    tint = if (isActive) colors.gold else colors.textFaint,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -1601,17 +1596,17 @@ private fun SessionItem(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = session.title,
-                    fontSize = 14.sp,
-                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isActive) colors.gold else colors.textPrimary,
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = session.preview.ifBlank { "No messages" },
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                    fontSize = 12.5.sp,
+                    color = colors.textMuted,
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
@@ -1624,14 +1619,14 @@ private fun SessionItem(
             ) {
                 Text(
                     text = timeAgo,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                    fontSize = 11.5.sp,
+                    color = colors.textFaint,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = "${session.messageCount} msgs",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
+                    fontSize = 11.5.sp,
+                    color = colors.textFaint,
                 )
             }
 
@@ -1642,7 +1637,7 @@ private fun SessionItem(
                 Icon(
                     imageVector = Icons.Rounded.Delete,
                     contentDescription = "Delete chat",
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
+                    tint = colors.textFaint,
                     modifier = Modifier.size(18.dp),
                 )
             }

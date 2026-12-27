@@ -13,9 +13,13 @@ import com.expensetracker.app.data.local.toDomain
 import com.expensetracker.app.data.local.toEntity
 import com.expensetracker.app.domain.model.Category
 import com.expensetracker.app.domain.model.Transaction
+import com.expensetracker.app.domain.model.TransactionType
 import com.expensetracker.app.notification.ReminderScheduler
+import com.expensetracker.app.sms.ParsedSmsTransaction
 import com.expensetracker.app.sms.SmsImportResult
 import com.expensetracker.app.sms.SmsImportUseCase
+import com.expensetracker.app.sms.SmsReparseOutcome
+import com.expensetracker.app.sms.SmsReparser
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
@@ -39,6 +43,7 @@ class HomeViewModel @Inject constructor(
     private val categoryRuleDao: CategoryRuleDao,
     private val reminderDao: ReminderDao,
     private val smsImportUseCase: SmsImportUseCase,
+    private val smsReparser: SmsReparser,
     private val smsExportUseCase: com.expensetracker.app.sms.SmsExportUseCase,
     private val backupUseCase: com.expensetracker.app.data.backup.BackupUseCase,
 ) : ViewModel() {
@@ -252,6 +257,15 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun setType(transactionId: Long, isIncome: Boolean) {
+        viewModelScope.launch {
+            transactionDao.updateType(
+                transactionId,
+                if (isIncome) TransactionType.INCOME.name else TransactionType.EXPENSE.name,
+            )
+        }
+    }
+
     fun setCategoryExempt(transactionId: Long, title: String, exempt: Boolean) {
         viewModelScope.launch {
             transactionDao.setCategoryExempt(transactionId, exempt)
@@ -272,6 +286,16 @@ class HomeViewModel @Inject constructor(
 
     suspend fun getTransaction(transactionId: Long): Transaction? {
         return transactionDao.getById(transactionId)?.toDomain()
+    }
+
+    /** Runs the local model on this transaction's saved SMS without saving anything. */
+    suspend fun reparseSms(transactionId: Long): SmsReparseOutcome {
+        return smsReparser.parseExisting(transactionId)
+    }
+
+    /** Persists a re-parsed SMS only after the user taps Save. */
+    suspend fun applyReparsedSms(transactionId: Long, parsed: ParsedSmsTransaction): Boolean {
+        return smsReparser.apply(transactionId, parsed)
     }
 
     fun observeTransaction(transactionId: Long): Flow<Transaction?> {

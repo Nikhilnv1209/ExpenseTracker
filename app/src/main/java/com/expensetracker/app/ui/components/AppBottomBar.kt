@@ -15,11 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Receipt
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,23 +22,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.expensetracker.app.R
 import com.expensetracker.app.ui.theme.AppTheme
 import com.expensetracker.app.ui.theme.AppType
 
 data class BottomTab(
     val route: String,
     val label: String,
-    val icon: ImageVector,
+    val iconRes: Int,
 )
 
 val appTabs = listOf(
-    BottomTab("home", "Home", Icons.Rounded.Home),
-    BottomTab("transactions", "Activity", Icons.Rounded.Receipt),
-    BottomTab("agent", "Agent", Icons.Rounded.AutoAwesome),
-    BottomTab("settings", "Settings", Icons.Rounded.Tune),
+    BottomTab("home", "Home", R.drawable.ic_tab_home),
+    BottomTab("transactions", "Activity", R.drawable.ic_tab_activity),
+    BottomTab("agent", "Agent", R.drawable.ic_tab_agent),
+    BottomTab("settings", "Settings", R.drawable.ic_sliders_filled),
 )
 
 /** Full-width bottom bar, 64dp tall, matching the reference. */
@@ -93,15 +90,19 @@ fun AppBottomBar(
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
                     Icon(
-                        imageVector = tab.icon,
+                        painter = painterResource(tab.iconRes),
                         contentDescription = tab.label,
                         tint = tint,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(23.dp),
                     )
                     Spacer(Modifier.height(3.dp))
                     Text(
                         text = tab.label,
-                        style = AppType.groupLabel.copy(letterSpacing = 0.1.sp),
+                        style = AppType.groupLabel.copy(
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.1.sp,
+                        ),
                         color = tint,
                     )
                 }

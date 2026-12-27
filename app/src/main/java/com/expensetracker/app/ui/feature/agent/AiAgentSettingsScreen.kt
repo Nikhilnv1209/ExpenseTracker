@@ -2,61 +2,60 @@ package com.expensetracker.app.ui.feature.agent
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDropDown
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,24 +64,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
+import com.expensetracker.app.R
 import com.expensetracker.app.ai.AiClient
 import com.expensetracker.app.ai.AiSettingsStore
 import com.expensetracker.app.ai.ConnectionTestResult
+import com.expensetracker.app.ai.LocalLlmEngine
+import com.expensetracker.app.ai.LocalModelStore
+import com.expensetracker.app.sms.LocalParseOutcome
+import com.expensetracker.app.sms.LocalSmsParser
+import com.expensetracker.app.sms.SmsMessage
+import com.expensetracker.app.sms.TransactionType
+import com.expensetracker.app.ui.components.WarmBackdrop
 import com.expensetracker.app.ui.theme.AppTheme
+import com.expensetracker.app.ui.theme.Inter
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 private data class ProviderPreset(
     val id: String,
@@ -97,6 +109,12 @@ private val providerPresets = listOf(
     ProviderPreset("openrouter", "OpenRouter", "https://openrouter.ai/api/v1/"),
 )
 
+private fun providerLabel(id: String): String = when (id) {
+    "local" -> "On-device"
+    "custom" -> "Custom endpoint"
+    else -> providerPresets.firstOrNull { it.id == id }?.label ?: "OpenAI"
+}
+
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 fun AiAgentSettingsScreen(
@@ -110,13 +128,24 @@ fun AiAgentSettingsScreen(
     val scope = rememberCoroutineScope()
 
     var enabled by remember { mutableStateOf(store.isEnabled) }
-    var provider by remember {
-        mutableStateOf(
-            store.provider.takeIf { saved -> providerPresets.any { it.id == saved } } ?: "openai",
-        )
+    val initialProvider = remember {
+        val savedId = store.provider
+        val savedUrl = store.baseUrl.trim()
+        val presetById = providerPresets.firstOrNull { it.id == savedId }
+        when {
+            savedId == AiSettingsStore.PROVIDER_LOCAL -> "local"
+            savedId == "custom" -> "custom"
+            presetById != null && presetById.baseUrl.trim() == savedUrl -> savedId
+            providerPresets.any { it.baseUrl.trim() == savedUrl } ->
+                providerPresets.first { it.baseUrl.trim() == savedUrl }.id
+            else -> "custom"
+        }
     }
+    var provider by remember { mutableStateOf(initialProvider) }
     var baseUrl by remember { mutableStateOf(store.baseUrl) }
-    var model by remember { mutableStateOf(store.model) }
+    var model by remember {
+        mutableStateOf(if (initialProvider == "local") LocalModelStore.MODEL_ID else store.model)
+    }
     var availableModels by remember { mutableStateOf(emptyList<String>()) }
     var modelLoadError by remember { mutableStateOf<String?>(null) }
     var loadingModels by remember { mutableStateOf(false) }
@@ -125,548 +154,705 @@ fun AiAgentSettingsScreen(
     var showKey by remember { mutableStateOf(false) }
     var responseStreaming by remember { mutableStateOf(store.responseStreaming) }
     var toolsEnabled by remember { mutableStateOf(store.toolsEnabled) }
+    var localSmsParsing by remember { mutableStateOf(store.localSmsParsing) }
     var testResult by remember { mutableStateOf<ConnectionTestResult?>(null) }
     var testing by remember { mutableStateOf(false) }
     var showResetConfirmation by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
     var resetNotice by remember { mutableStateOf(false) }
     var enabledTouched by remember { mutableStateOf(false) }
-    val hasProviderConfiguration = baseUrl.isNotBlank() && model.isNotBlank() &&
-        (apiKey.isNotBlank() || provider == "ollama")
+    var showProviderSheet by remember { mutableStateOf(false) }
+    val providerSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val initialSignature = remember {
+        listOf(
+            store.isEnabled,
+            initialProvider,
+            store.baseUrl.trim(),
+            if (initialProvider == "local") LocalModelStore.MODEL_ID else store.model.trim(),
+            store.apiKey,
+            store.responseStreaming,
+            store.toolsEnabled,
+            store.localSmsParsing,
+        ).joinToString("|")
+    }
+    var savedSignature by remember { mutableStateOf(initialSignature) }
+    val currentSignature = listOf(
+        enabled,
+        provider,
+        baseUrl.trim(),
+        model.trim(),
+        apiKey,
+        responseStreaming,
+        toolsEnabled,
+        localSmsParsing,
+    ).joinToString("|")
+    val hasChanges = currentSignature != savedSignature
+
+    val states by LocalModelStore.states.collectAsState()
+    val localDownloaded = LocalModelStore.anyDownloaded(context)
+
+    val hasProviderConfiguration = if (provider == "local") {
+        localDownloaded
+    } else {
+        baseUrl.isNotBlank() && model.isNotBlank() &&
+            (apiKey.isNotBlank() || provider == "ollama")
+    }
     val configured = enabled && hasProviderConfiguration
 
     BackHandler(onBack = onBack)
 
-    Scaffold(
-        containerColor = colors.canvas,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Text(
-                        "Agent Configuration",
-                        color = colors.textPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.canvas),
-            )
-        },
-        bottomBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.canvas.copy(alpha = 0.98f))
-                    .imePadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 8.dp, bottom = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Button(
-                    onClick = {
-                            val shouldEnable = if (enabledTouched) enabled else enabled || hasProviderConfiguration
-                            store.isEnabled = shouldEnable
-                            store.provider = provider
-                            store.baseUrl = baseUrl.trim()
-                            store.model = model.trim()
-                            store.apiKey = apiKey
-                            store.responseStreaming = responseStreaming
-                            store.toolsEnabled = toolsEnabled
-                            enabled = shouldEnable
-                            saved = true
-                            resetNotice = false
-                            onSaved()
-                    },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.gold,
-                        contentColor = colors.canvas,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+    CompositionLocalProvider(
+        androidx.compose.material3.LocalTextStyle provides TextStyle(
+            fontFamily = Inter,
+            fontSize = 15.sp,
+            lineHeight = 22.sp,
+            letterSpacing = 0.sp,
+        ),
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            WarmBackdrop()
+            Column(modifier = Modifier.fillMaxSize()) {
+                // ---- Header ---------------------------------------------------
+                Row(
+                    modifier = Modifier
+                        .statusBarsPadding()
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        if (saved) Icons.Rounded.CheckCircle else Icons.Rounded.Save,
-                        contentDescription = null,
-                        tint = colors.canvas,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (saved) "Saved securely" else "Save configuration",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.sp,
-                    )
-                }
-                TextButton(
-                    onClick = { showResetConfirmation = true },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text("Reset to factory defaults", color = colors.textMuted, fontSize = 12.sp)
-                }
-            }
-        },
-    ) { insets ->
-        androidx.compose.foundation.lazy.LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(insets),
-            contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-            
-        ) {
-            item {
-                ConfigCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onBack,
+                            ),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text("Enable AI Agent", color = colors.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            StatusPill(
-                                label = when {
-                                    configured -> "Ready"
-                                    enabled -> "Setup needed"
-                                    else -> "Off"
-                                },
-                                active = configured,
-                            )
-                        }
-                        AgentToggle(
-                            checked = enabled,
-                            onCheckedChange = {
-                                enabled = it
-                                enabledTouched = true
-                                saved = false
-                            },
-                            large = true,
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_left),
+                            contentDescription = "Back",
+                            tint = colors.gold,
+                            modifier = Modifier.size(19.dp),
                         )
                     }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        "Agent configuration",
+                        color = colors.textPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        when {
+                            configured -> "Ready"
+                            enabled -> "Setup"
+                            else -> "Off"
+                        },
+                        color = when {
+                            configured -> colors.income
+                            enabled -> colors.gold
+                            else -> colors.textMuted
+                        },
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
                 }
-            }
 
-            item {
-                ConfigCard {
-                    ConfigSectionHeader("PROVIDER CONFIGURATION", Icons.Rounded.Hub)
-                    Spacer(Modifier.height(16.dp))
-                    FieldLabel("Quick Presets")
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        providerPresets.forEach { preset ->
-                            PresetChip(
-                                label = preset.label,
-                                selected = provider == preset.id,
-                                onClick = {
-                                    val endpointChanged = baseUrl != preset.baseUrl
-                                    provider = preset.id
-                                    baseUrl = preset.baseUrl
-                                    if (endpointChanged) {
-                                        model = ""
-                                        availableModels = emptyList()
-                                        modelLoadError = null
-                                    }
-                                    modelMenuExpanded = false
-                                    testResult = null
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .imePadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 10.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    // ---- Agent card -------------------------------------------
+                    SectionCard {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconBox(Icons.Rounded.Hub)
+                            Spacer(Modifier.width(13.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Enable AI Agent", color = colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    "Turns the assistant on or off",
+                                    color = colors.textMuted,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                )
+                            }
+                            AgentToggle(
+                                checked = enabled,
+                                onCheckedChange = {
+                                    enabled = it
+                                    enabledTouched = true
                                     saved = false
                                 },
                             )
                         }
-                        PresetChip(
-                            label = "Custom",
-                            selected = provider == "custom",
-                            onClick = { provider = "custom"; saved = false },
+                    }
+
+                    // ---- Provider card ----------------------------------------
+                    SectionCard {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showProviderSheet = true }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconBox(Icons.Rounded.Dns)
+                            Spacer(Modifier.width(13.dp))
+                            Text(
+                                "Provider",
+                                color = colors.textPrimary,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                providerLabel(provider),
+                                color = colors.textMuted,
+                                fontSize = 12.5.sp,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = colors.textFaint,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+
+                        if (provider == "local") {
+                            Column(modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 12.dp)) {
+                                LocalModelBlock()
+                            }
+                        } else {
+                            FieldRow(
+                                icon = Icons.Rounded.Dns,
+                                label = "Base URL",
+                                value = baseUrl,
+                                onValueChange = {
+                                    baseUrl = it
+                                    provider = "custom"
+                                    model = ""
+                                    availableModels = emptyList()
+                                    modelLoadError = null
+                                    modelMenuExpanded = false
+                                    saved = false
+                                    testResult = null
+                                },
+                                placeholder = "https://api.domain.com/v1/",
+                                keyboardType = KeyboardType.Uri,
+                            )
+                            FieldRow(
+                                icon = Icons.Rounded.Key,
+                                label = "API Key",
+                                value = apiKey,
+                                onValueChange = {
+                                    apiKey = it
+                                    availableModels = emptyList()
+                                    modelLoadError = null
+                                    modelMenuExpanded = false
+                                    saved = false
+                                    testResult = null
+                                },
+                                placeholder = if (provider == "ollama") "Not required" else "sk-...",
+                                keyboardType = KeyboardType.Password,
+                                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailing = {
+                                    IconButton(
+                                        onClick = { showKey = !showKey },
+                                        modifier = Modifier.size(34.dp),
+                                    ) {
+                                        Icon(
+                                            painterResource(if (showKey) R.drawable.ic_eye_off else R.drawable.ic_eye),
+                                            contentDescription = if (showKey) "Hide API key" else "Show API key",
+                                            tint = colors.textMuted,
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                    }
+                                },
+                            )
+
+                            // Model row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp)
+                                    .heightIn(min = 52.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconBox(Icons.Rounded.Psychology)
+                                Spacer(Modifier.width(13.dp))
+                                Text(
+                                    "Model",
+                                    color = colors.textMuted,
+                                    fontSize = 12.5.sp,
+                                    modifier = Modifier.width(72.dp),
+                                )
+                                Box(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = model.ifBlank {
+                                            if (availableModels.isEmpty()) "Not selected" else "Choose a model"
+                                        },
+                                        color = if (model.isBlank()) colors.textMuted else colors.textPrimary,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(
+                                                enabled = availableModels.isNotEmpty(),
+                                                role = Role.Button,
+                                                onClick = { modelMenuExpanded = true },
+                                            )
+                                            .padding(vertical = 8.dp),
+                                    )
+                                    DropdownMenu(
+                                        expanded = modelMenuExpanded,
+                                        onDismissRequest = { modelMenuExpanded = false },
+                                        containerColor = colors.cardRaised,
+                                    ) {
+                                        availableModels.forEach { modelId ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        modelId,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        fontSize = 14.sp,
+                                                    )
+                                                },
+                                                onClick = {
+                                                    model = modelId
+                                                    modelMenuExpanded = false
+                                                    saved = false
+                                                    testResult = null
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                IconButton(
+                                    onClick = {
+                                        loadingModels = true
+                                        modelLoadError = null
+                                        scope.launch {
+                                            val result = client.fetchModels(baseUrl, apiKey)
+                                            availableModels = result.models
+                                            modelLoadError = result.error
+                                            if (result.models.isNotEmpty() && model !in result.models) {
+                                                model = ""
+                                                saved = false
+                                                testResult = null
+                                            }
+                                            loadingModels = false
+                                        }
+                                    },
+                                    enabled = !loadingModels && baseUrl.isNotBlank(),
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    if (loadingModels) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(15.dp),
+                                            color = colors.gold,
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            Icons.Rounded.Refresh,
+                                            contentDescription = "Load models",
+                                            tint = if (baseUrl.isNotBlank()) colors.gold else colors.textFaint,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            modelLoadError?.let { error ->
+                                Text(
+                                    error,
+                                    color = colors.expense,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    modifier = Modifier.padding(start = 63.dp, end = 14.dp, bottom = 8.dp),
+                                )
+                            }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 63.dp, end = 14.dp, top = 2.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            when {
+                                testing -> Text("Testing connection…", color = colors.textMuted, fontSize = 12.sp)
+                                testResult?.connected == true -> Text("Connected", color = colors.income, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                testResult != null -> Text(
+                                    testResult?.message?.take(48) ?: "Connection failed",
+                                    color = colors.expense,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (!testing) {
+                                Text(
+                                    "Test connection",
+                                    color = if (model.isNotBlank() && baseUrl.isNotBlank()) colors.gold else colors.textFaint,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(
+                                            enabled = model.isNotBlank() && baseUrl.isNotBlank(),
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) {
+                                            testing = true
+                                            testResult = null
+                                            scope.launch {
+                                                testResult = client.testConnection(baseUrl, model, apiKey)
+                                                testing = false
+                                            }
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+                        }
+                    }
+
+                    // ---- Behavior card ----------------------------------------
+                    SectionCard {
+                        BehaviorRow(
+                            icon = Icons.Rounded.Tune,
+                            title = "Response streaming",
+                            subtitle = "Shows each reply as it arrives",
+                            checked = responseStreaming,
+                            onCheckedChange = { responseStreaming = it; saved = false },
+                        )
+                        BehaviorRow(
+                            icon = Icons.Rounded.Build,
+                            title = "Tools & function calling",
+                            subtitle = "Read and edit ledger entries",
+                            checked = toolsEnabled,
+                            onCheckedChange = { toolsEnabled = it; saved = false },
+                        )
+                        BehaviorRow(
+                            icon = Icons.Rounded.Sms,
+                            title = "On-device SMS parsing",
+                            subtitle = "Local model · regex fallback",
+                            checked = localSmsParsing,
+                            onCheckedChange = { localSmsParsing = it; saved = false },
                         )
                     }
-                    Spacer(Modifier.height(16.dp))
-                    FieldLabel("Base URL")
-                    Spacer(Modifier.height(4.dp))
-                    FieldHint("API endpoint for your provider, such as OpenAI or a local Ollama server.")
-                    Spacer(Modifier.height(8.dp))
-                    ConfigTextField(
-                        value = baseUrl,
-                        onValueChange = {
-                            baseUrl = it
-                            provider = "custom"
+
+                    if (resetNotice) {
+                        Text(
+                            "Defaults loaded. Save configuration to apply them.",
+                            color = colors.textMuted,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+
+                    // ---- Actions ----------------------------------------------
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                    ) {
+                        TextButton(
+                            onClick = { showResetConfirmation = true },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                        ) {
+                            Text("Reset", color = colors.textMuted, fontSize = 12.5.sp, maxLines = 1)
+                        }
+                        Button(
+                            onClick = {
+                                val shouldEnable = if (enabledTouched) enabled else enabled || hasProviderConfiguration
+                                store.isEnabled = shouldEnable
+                                if (provider == "local") {
+                                    store.provider = AiSettingsStore.PROVIDER_LOCAL
+                                    store.model = LocalModelStore.MODEL_ID
+                                    model = LocalModelStore.MODEL_ID
+                                } else {
+                                    store.provider = provider
+                                    store.baseUrl = baseUrl.trim()
+                                    store.model = model.trim()
+                                    store.apiKey = apiKey
+                                }
+                                store.responseStreaming = responseStreaming
+                                store.toolsEnabled = toolsEnabled
+                                store.localSmsParsing = localSmsParsing
+                                enabled = shouldEnable
+                                savedSignature = listOf(
+                                    shouldEnable,
+                                    provider,
+                                    baseUrl.trim(),
+                                    model.trim(),
+                                    apiKey,
+                                    responseStreaming,
+                                    toolsEnabled,
+                                    localSmsParsing,
+                                ).joinToString("|")
+                                saved = true
+                                resetNotice = false
+                                onSaved()
+                            },
+                            enabled = hasChanges,
+                            modifier = Modifier.height(38.dp),
+                            shape = RoundedCornerShape(19.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.gold,
+                                contentColor = colors.canvas,
+                                disabledContainerColor = colors.cardRaised.copy(alpha = 0.7f),
+                                disabledContentColor = colors.textFaint,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Save,
+                                contentDescription = null,
+                                tint = if (hasChanges) colors.canvas else colors.textFaint,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (!hasChanges && saved) "Saved" else "Save",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showProviderSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showProviderSheet = false },
+                sheetState = providerSheetState,
+                containerColor = colors.cardRaised,
+                dragHandle = {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 10.dp, bottom = 6.dp)
+                            .size(width = 34.dp, height = 4.dp)
+                            .clip(CircleShape)
+                            .background(colors.textFaint.copy(alpha = 0.5f)),
+                    )
+                },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 18.dp),
+                ) {
+                    Text(
+                        "Provider",
+                        color = colors.textPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    val options = buildList {
+                        add(Triple("local", "On-device", "${LocalModelStore.DISPLAY_NAME} · private, offline"))
+                        addAll(providerPresets.map { Triple(it.id, it.label, it.baseUrl) })
+                        add(Triple("custom", "Custom endpoint", "Any OpenAI-compatible base URL"))
+                    }
+                    options.forEach { (id, label, detail) ->
+                        val selected = provider == id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    val preset = providerPresets.firstOrNull { it.id == id }
+                                    val endpointChanged = preset != null && baseUrl != preset.baseUrl
+                                    provider = id
+                                    if (id == "local") {
+                                        model = LocalModelStore.MODEL_ID
+                                    } else if (preset != null) {
+                                        baseUrl = preset.baseUrl
+                                        if (endpointChanged) {
+                                            model = ""
+                                            availableModels = emptyList()
+                                            modelLoadError = null
+                                        }
+                                    }
+                                    modelMenuExpanded = false
+                                    testResult = null
+                                    saved = false
+                                    showProviderSheet = false
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    label,
+                                    color = if (selected) colors.gold else colors.textPrimary,
+                                    fontSize = 15.sp,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    detail,
+                                    color = colors.textMuted,
+                                    fontSize = 12.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = colors.gold,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showResetConfirmation) {
+            AlertDialog(
+                onDismissRequest = { showResetConfirmation = false },
+                containerColor = colors.cardRaised,
+                title = { Text("Reset agent configuration?", color = colors.textPrimary, fontSize = 17.sp) },
+                text = {
+                    Text(
+                        "This clears the API key from the form and loads the default OpenAI endpoint. Save to apply the changes.",
+                        color = colors.textMuted,
+                        fontSize = 13.sp,
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val openAi = providerPresets.first()
+                            enabled = false
+                            enabledTouched = false
+                            provider = openAi.id
+                            baseUrl = openAi.baseUrl
                             model = ""
                             availableModels = emptyList()
                             modelLoadError = null
                             modelMenuExpanded = false
-                            saved = false
+                            apiKey = ""
+                            showKey = false
+                            responseStreaming = true
+                            toolsEnabled = true
+                            localSmsParsing = true
                             testResult = null
-                        },
-                        icon = { Icon(Icons.Rounded.Dns, null, tint = colors.gold, modifier = Modifier.size(18.dp)) },
-                        placeholder = "https://api.domain.com/v1/",
-                        keyboardType = KeyboardType.Uri,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    FieldLabel("API Key")
-                    Spacer(Modifier.height(4.dp))
-                    FieldHint("Required by most hosted providers; stored encrypted on this device.")
-                    Spacer(Modifier.height(8.dp))
-                    ConfigTextField(
-                        value = apiKey,
-                        onValueChange = {
-                            apiKey = it
-                            availableModels = emptyList()
-                            modelLoadError = null
-                            modelMenuExpanded = false
                             saved = false
-                            testResult = null
+                            resetNotice = true
+                            showResetConfirmation = false
                         },
-                        placeholder = "sk-...",
-                        icon = { Icon(Icons.Rounded.Key, null, tint = colors.gold, modifier = Modifier.size(18.dp)) },
-                        keyboardType = KeyboardType.Password,
-                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailing = {
-                            IconButton(onClick = { showKey = !showKey }, modifier = Modifier.size(34.dp)) {
-                                Icon(
-                                    if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = if (showKey) "Hide API key" else "Show API key",
-                                    tint = colors.textMuted,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        },
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        FieldLabel("Model Identifier")
-                        TextButton(
-                            onClick = {
-                                loadingModels = true
-                                modelLoadError = null
-                                scope.launch {
-                                    val result = client.fetchModels(baseUrl, apiKey)
-                                    availableModels = result.models
-                                    modelLoadError = result.error
-                                    if (result.models.isNotEmpty() && model !in result.models) {
-                                        model = ""
-                                        saved = false
-                                        testResult = null
-                                    }
-                                    loadingModels = false
-                                }
-                            },
-                            enabled = !loadingModels && baseUrl.isNotBlank(),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        ) {
-                            if (loadingModels) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    color = colors.gold,
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
-                                Icon(Icons.Rounded.Refresh, null, tint = colors.gold, modifier = Modifier.size(16.dp))
-                            }
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                if (availableModels.isEmpty()) "Load models" else "Refresh",
-                                color = colors.gold,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
+                    ) { Text("Reset", color = colors.gold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showResetConfirmation = false }) {
+                        Text("Cancel", color = colors.textMuted)
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Box {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF121210))
-                                .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(12.dp))
-                                .clickable(
-                                    enabled = availableModels.isNotEmpty(),
-                                    role = Role.Button,
-                                    onClick = { modelMenuExpanded = true },
-                                )
-                                .padding(horizontal = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        ) {
-                            Icon(Icons.Rounded.Psychology, null, tint = colors.gold, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = model.ifBlank {
-                                    if (availableModels.isEmpty()) "Load models to choose" else "Select a model"
-                                },
-                                modifier = Modifier.weight(1f),
-                                color = if (model.isBlank()) colors.textMuted else colors.textPrimary,
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Icon(Icons.Rounded.ArrowDropDown, null, tint = colors.textMuted, modifier = Modifier.size(20.dp))
-                        }
-                        DropdownMenu(
-                            expanded = modelMenuExpanded,
-                            onDismissRequest = { modelMenuExpanded = false },
-                        ) {
-                            availableModels.forEach { modelId ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            modelId,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            fontFamily = FontFamily.Monospace,
-                                        )
-                                    },
-                                    onClick = {
-                                        model = modelId
-                                        modelMenuExpanded = false
-                                        saved = false
-                                        testResult = null
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    when {
-                        modelLoadError != null -> Text(
-                            modelLoadError.orEmpty(),
-                            color = colors.expense,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                        )
-                        availableModels.isNotEmpty() -> FieldHint("${availableModels.size} models available. Tap to select one.")
-                        else -> FieldHint("Fetch the available models from this provider.")
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        ConnectionStatus(result = testResult, testing = testing, modifier = Modifier.weight(1f))
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.cardRaised)
-                                .border(1.dp, colors.gold.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
-                                .clickable(enabled = !testing && model.isNotBlank()) {
-                                    testing = true
-                                    testResult = null
-                                    scope.launch {
-                                        testResult = client.testConnection(baseUrl, model, apiKey)
-                                        testing = false
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (testing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    color = colors.gold,
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
-                                Icon(Icons.Rounded.Refresh, null, tint = colors.gold, modifier = Modifier.size(15.dp))
-                            }
-                            Text(if (testing) "Testing…" else "Test Ping", color = colors.gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-
-            item {
-                ConfigCard {
-                    ConfigSectionHeader("RUNTIME PARAMETERS", Icons.Rounded.Tune)
-                    Spacer(Modifier.height(10.dp))
-                    ConfigSwitchRow(
-                        title = "Response Streaming",
-                        subtitle = "Shows each response as it arrives.",
-                        checked = responseStreaming,
-                        onCheckedChange = { responseStreaming = it; saved = false },
-                    )
-                    ConfigDivider()
-                    ConfigSwitchRow(
-                        title = "Tools & Function Calling",
-                        subtitle = "Can read, edit, and delete ledger entries.",
-                        checked = toolsEnabled,
-                        onCheckedChange = { toolsEnabled = it; saved = false },
-                    )
-                }
-            }
-
-            if (resetNotice) {
-                item {
-                    Text(
-                        "Factory defaults loaded. Save configuration to apply them.",
-                        color = colors.textMuted,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                }
-            }
+                },
+            )
         }
-    }
-
-    if (showResetConfirmation) {
-        AlertDialog(
-            onDismissRequest = { showResetConfirmation = false },
-            title = { Text("Reset agent configuration?") },
-            text = { Text("This clears the API key from the form and loads the default OpenAI endpoint. Save to apply the changes.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val openAi = providerPresets.first()
-                        enabled = false
-                        provider = openAi.id
-                        baseUrl = openAi.baseUrl
-                        model = ""
-                        availableModels = emptyList()
-                        modelLoadError = null
-                        modelMenuExpanded = false
-                        apiKey = ""
-                        showKey = false
-                        responseStreaming = true
-                        toolsEnabled = true
-                        testResult = null
-                        saved = false
-                        resetNotice = true
-                        showResetConfirmation = false
-                    },
-                ) { Text("Reset", color = colors.gold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showResetConfirmation = false }) {
-                    Text("Cancel", color = colors.textMuted)
-                }
-            },
-            containerColor = colors.card,
-            titleContentColor = colors.textPrimary,
-            textContentColor = colors.textMuted,
-        )
     }
 }
 
 @Composable
-private fun ConfigCard(content: @Composable () -> Unit) {
+private fun SectionCard(content: @Composable ColumnScope.() -> Unit) {
     val colors = AppTheme.colors
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.card.copy(alpha = 0.7f))
-            .border(1.dp, colors.hairline, RoundedCornerShape(18.dp))
-            .padding(16.dp),
-    ) {
-        content()
-    }
+            .clip(RoundedCornerShape(28.dp))
+            .background(colors.card.copy(alpha = 0.9f))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        colors.gold.copy(alpha = 0.05f),
+                        Color.Transparent,
+                        colors.secondary.copy(alpha = 0.03f),
+                    ),
+                    start = Offset.Zero,
+                    end = Offset.Infinite,
+                ),
+            ),
+        content = content,
+    )
 }
 
 @Composable
-private fun ConfigSectionHeader(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+private fun IconBox(icon: ImageVector) {
     val colors = AppTheme.colors
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, color = colors.textMuted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp)
-        Icon(icon, null, tint = colors.gold.copy(alpha = 0.72f), modifier = Modifier.size(18.dp))
-    }
-}
-
-@Composable
-private fun StatusPill(label: String, active: Boolean) {
-    val colors = AppTheme.colors
-    Row(
+    Box(
         modifier = Modifier
-            .clip(CircleShape)
-            .background(if (active) colors.washSage else colors.cardRaised)
-            .border(1.dp, (if (active) colors.secondary else colors.hairlineStrong).copy(alpha = 0.35f), CircleShape)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .size(36.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.gold.copy(alpha = 0.10f)),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(5.dp).clip(CircleShape).background(if (active) colors.secondary else colors.textMuted))
-        Text(label, color = if (active) colors.secondary else colors.textMuted, fontSize = 9.sp, fontWeight = FontWeight.Medium)
+        Icon(icon, contentDescription = null, tint = colors.gold, modifier = Modifier.size(18.dp))
     }
 }
 
 @Composable
-private fun PresetChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = AppTheme.colors
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) colors.gold.copy(alpha = 0.12f) else Color(0xFF141413))
-            .border(1.dp, if (selected) colors.gold.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.07f), RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (selected) Box(Modifier.size(6.dp).clip(CircleShape).background(colors.gold))
-        Text(label, color = if (selected) colors.gold else colors.textMuted, fontSize = 11.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
-    }
-}
-
-@Composable
-private fun FieldLabel(label: String) {
-    Text(label, color = AppTheme.colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-}
-
-@Composable
-private fun FieldHint(text: String) {
-    Text(text, color = AppTheme.colors.textMuted, fontSize = 11.sp, lineHeight = 15.sp)
-}
-
-@Composable
-private fun ConfigTextField(
+private fun FieldRow(
+    icon: ImageVector,
+    label: String,
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
-    modifier: Modifier = Modifier,
-    icon: (@Composable () -> Unit)? = null,
-    trailing: (@Composable () -> Unit)? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
     visualTransformation: VisualTransformation = VisualTransformation.None,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = AppTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
-    val isFocused by interactionSource.collectIsFocusedAsState()
-    val fieldShape = RoundedCornerShape(12.dp)
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .clip(fieldShape)
-            .background(Color(0xFF121210))
-            .border(
-                width = if (isFocused) 1.5.dp else 1.dp,
-                color = if (isFocused) colors.gold.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.09f),
-                shape = fieldShape,
-            )
-            .padding(horizontal = 11.dp),
+            .padding(horizontal = 14.dp)
+            .heightIn(min = 52.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        icon?.invoke()
+        IconBox(icon)
+        Spacer(Modifier.width(13.dp))
+        Text(
+            label,
+            color = colors.textMuted,
+            fontSize = 12.5.sp,
+            modifier = Modifier.width(72.dp),
+        )
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
@@ -675,15 +861,22 @@ private fun ConfigTextField(
             singleLine = true,
             textStyle = TextStyle(
                 color = colors.textPrimary,
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
+                fontSize = 14.sp,
+                fontFamily = Inter,
             ),
             cursorBrush = SolidColor(colors.gold),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             visualTransformation = visualTransformation,
             decorationBox = { innerTextField ->
                 Box {
-                    if (value.isEmpty()) Text(placeholder, color = colors.textMuted.copy(alpha = 0.55f), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    if (value.isEmpty()) {
+                        Text(
+                            placeholder,
+                            color = colors.textMuted,
+                            fontSize = 14.sp,
+                            fontFamily = Inter,
+                        )
+                    }
                     innerTextField()
                 }
             },
@@ -693,45 +886,8 @@ private fun ConfigTextField(
 }
 
 @Composable
-private fun ConnectionStatus(result: ConnectionTestResult?, testing: Boolean, modifier: Modifier = Modifier) {
-    val colors = AppTheme.colors
-    val tint = when {
-        testing -> colors.textMuted
-        result?.connected == true -> colors.secondary
-        result != null -> colors.expense
-        else -> colors.textMuted
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = modifier,
-    ) {
-        Icon(
-            when {
-                result?.connected == false -> Icons.Rounded.Warning
-                result?.connected == true -> Icons.Rounded.CheckCircle
-                else -> Icons.Rounded.Info
-            },
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            when {
-                testing -> "Checking connection…"
-                result != null -> result.message
-                else -> "Not tested"
-            },
-            color = tint,
-            fontSize = 10.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun ConfigSwitchRow(
+private fun BehaviorRow(
+    icon: ImageVector,
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -739,18 +895,20 @@ private fun ConfigSwitchRow(
 ) {
     val colors = AppTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            if (subtitle.isNotEmpty()) Text(subtitle, color = colors.textMuted, fontSize = 11.sp, lineHeight = 15.sp)
+        IconBox(icon)
+        Spacer(Modifier.width(13.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, color = colors.textMuted, fontSize = 12.sp, lineHeight = 17.sp)
         }
-        AgentToggle(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-        )
+        Spacer(Modifier.width(8.dp))
+        AgentToggle(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -758,22 +916,18 @@ private fun ConfigSwitchRow(
 private fun AgentToggle(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    large: Boolean = false,
 ) {
     val colors = AppTheme.colors
-    val width = if (large) 52.dp else 44.dp
-    val height = if (large) 28.dp else 24.dp
-    val thumb = if (large) 24.dp else 20.dp
     Box(
         modifier = Modifier
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-            .size(if (large) 56.dp else 48.dp, 48.dp),
+            .size(40.dp, 40.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier
                 .clip(CircleShape)
-                .size(width, height)
+                .size(36.dp, 20.dp)
                 .background(if (checked) colors.gold else colors.cardRaised)
                 .padding(2.dp),
             horizontalArrangement = if (checked) Arrangement.End else Arrangement.Start,
@@ -781,15 +935,164 @@ private fun AgentToggle(
         ) {
             Box(
                 modifier = Modifier
-                    .size(thumb)
+                    .size(16.dp)
                     .clip(CircleShape)
-                    .background(colors.canvas),
+                    .background(if (checked) colors.canvas else colors.textMuted),
             )
         }
     }
 }
 
 @Composable
-private fun ConfigDivider() {
-    Box(Modifier.fillMaxWidth().padding(vertical = 10.dp).height(1.dp).background(Color.White.copy(alpha = 0.06f)))
+private fun LocalModelBlock() {
+    val colors = AppTheme.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val states by LocalModelStore.states.collectAsState()
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<String?>(null) }
+    val anyDownloaded = LocalModelStore.anyDownloaded(context)
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        LocalModelStore.models.forEachIndexed { index, model ->
+            if (index > 0) Spacer(Modifier.height(14.dp))
+            val downloaded = LocalModelStore.isDownloaded(context, model)
+            val state = states[model.id] ?: LocalModelStore.DownloadState()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "${model.displayName} · ${model.quant}",
+                        color = colors.textPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        if (downloaded) "${model.role} · ${model.expectedBytes / (1024 * 1024)} MB · ready offline"
+                        else "${model.role} · ${model.expectedBytes / (1024 * 1024)} MB",
+                        color = if (downloaded) colors.income else colors.textMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+                when {
+                    downloaded -> TextButton(
+                        onClick = {
+                            LocalLlmEngine.unloadAsync()
+                            LocalModelStore.delete(context, model)
+                        },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    ) { Text("Delete", color = colors.expense, fontSize = 13.sp, maxLines = 1) }
+                    state.downloading -> TextButton(
+                        onClick = { LocalModelStore.cancel(model) },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    ) { Text("Cancel", color = colors.textMuted, fontSize = 13.sp) }
+                    else -> TextButton(
+                        onClick = { LocalModelStore.startDownload(context, model) },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            if (state.downloadedBytes > 0) "Resume" else "Download",
+                            color = colors.gold,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+            if (state.downloading) {
+                Spacer(Modifier.height(6.dp))
+                LinearProgress(state.progress)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Downloading ${(state.progress * 100).toInt()}% · ${state.downloadedBytes / (1024 * 1024)} MB",
+                    color = colors.textMuted,
+                    fontSize = 12.sp,
+                )
+            }
+            state.error?.let {
+                Spacer(Modifier.height(4.dp))
+                Text(it, color = colors.expense, fontSize = 12.sp, lineHeight = 17.sp)
+            }
+        }
+
+        if (anyDownloaded) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = {
+                        testing = true
+                        testResult = null
+                        scope.launch {
+                            val started = System.currentTimeMillis()
+                            val sample = SmsMessage(
+                                address = "HDFCBK",
+                                body = "Rs.249.00 debited from A/c XX1234 on ${LocalDate.now()} to UPI/SWIGGY. Avl Bal Rs.12,345.00. -HDFC Bank",
+                                date = System.currentTimeMillis(),
+                            )
+                            val outcome = LocalSmsParser.parse(context, sample)
+                            val secs = (System.currentTimeMillis() - started) / 1000f
+                            testResult = when (outcome) {
+                                is LocalParseOutcome.Parsed -> {
+                                    val tx = outcome.transaction
+                                    val kind = if (tx.type == TransactionType.CREDIT) "CREDIT" else "DEBIT"
+                                    "Parsed in ${"%.1f".format(secs)}s: $kind ₹${tx.amount} · ${tx.description} · ${tx.category.displayName} · ${tx.bankName}"
+                                }
+                                LocalParseOutcome.NotTransaction ->
+                                    "Model said: not a transaction (${"%.1f".format(secs)}s)"
+                                is LocalParseOutcome.Failed ->
+                                    "Could not parse (${outcome.reason})"
+                            }
+                            LocalLlmEngine.scheduleIdleUnload(120_000L)
+                            testing = false
+                        }
+                    },
+                    enabled = !testing,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                ) {
+                    if (testing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(13.dp),
+                            color = colors.gold,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Text("Test parser", color = colors.gold, fontSize = 13.sp, maxLines = 1)
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "via ${LocalModelStore.parserModel(context)?.displayName ?: "local model"}",
+                    color = colors.textMuted,
+                    fontSize = 12.sp,
+                )
+            }
+            testResult?.let {
+                Text(it, color = colors.textSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinearProgress(progress: Float) {
+    val colors = AppTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(3.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(colors.cardRaised.copy(alpha = 0.8f)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(progress.coerceIn(0f, 1f))
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(colors.gold),
+        )
+    }
 }

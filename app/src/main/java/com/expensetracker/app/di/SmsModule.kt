@@ -29,6 +29,7 @@ object SmsModule {
     @Provides
     @Singleton
     fun provideSmsImportUseCase(
+        @ApplicationContext context: Context,
         smsReader: SmsReader,
         transactionDao: TransactionDao,
         aliasDao: AliasDao,
@@ -36,7 +37,7 @@ object SmsModule {
         categoryRuleDao: CategoryRuleDao,
         accountDao: AccountDao,
     ): SmsImportUseCase {
-        return SmsImportUseCase(smsReader, transactionDao, aliasDao, ignoredSenderDao, categoryRuleDao, accountDao)
+        return SmsImportUseCase(smsReader, transactionDao, aliasDao, ignoredSenderDao, categoryRuleDao, accountDao, context)
     }
 
     @Provides

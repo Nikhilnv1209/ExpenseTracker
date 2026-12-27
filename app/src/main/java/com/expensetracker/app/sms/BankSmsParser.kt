@@ -371,7 +371,7 @@ object BankSmsParser {
         return best
     }
 
-    private fun extractBankName(address: String, body: String): String {
+    internal fun extractBankName(address: String, body: String): String {
         val upperAddress = address.uppercase(Locale.ENGLISH)
         for ((keyword, bankName) in bankKeywords) {
             if (upperAddress.contains(keyword)) return bankName
@@ -383,7 +383,7 @@ object BankSmsParser {
         return "Bank"
     }
 
-    private fun extractAccountLast4(body: String): String? {
+    internal fun extractAccountLast4(body: String): String? {
         for (pattern in accountPatterns) {
             val matcher = pattern.matcher(body)
             if (matcher.find()) {
@@ -395,7 +395,7 @@ object BankSmsParser {
         return null
     }
 
-    private fun extractDate(body: String, fallback: Long): LocalDate {
+    internal fun extractDate(body: String, fallback: Long): LocalDate {
         for (formatter in datePatterns) {
             try {
                 val regex = dateRegexFor(formatter)
@@ -410,7 +410,7 @@ object BankSmsParser {
         return LocalDate.ofEpochDay(fallback / (1000 * 60 * 60 * 24))
     }
 
-    private fun extractTime(body: String): LocalTime? {
+    internal fun extractTime(body: String): LocalTime? {
         val matcher = timePattern.matcher(body)
         if (matcher.find()) {
             val raw = matcher.group(1) ?: return null
@@ -435,7 +435,7 @@ object BankSmsParser {
         return null
     }
 
-    private fun extractDescription(body: String, type: TransactionType): String {
+    internal fun extractDescription(body: String, type: TransactionType): String {
         val lowerBody = body.lowercase(Locale.ENGLISH)
         val upperBody = body.uppercase(Locale.ENGLISH)
 
@@ -748,7 +748,7 @@ object BankSmsParser {
     }
 
 
-    private fun classifyCategory(body: String, type: TransactionType): Category {
+    internal fun classifyCategory(body: String, type: TransactionType): Category {
         if (type == TransactionType.CREDIT) {
             if (body.contains("SALARY")) return Category.SALARY
             if (body.contains("CASHBACK")) return Category.SALARY

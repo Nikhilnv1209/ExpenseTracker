@@ -9,6 +9,8 @@ import com.expensetracker.app.data.local.ChatMessageEntity
 import com.expensetracker.app.data.local.ChatSessionDao
 import com.expensetracker.app.data.local.ChatSessionEntity
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +25,8 @@ class AgentViewModel @Inject constructor(
 ) : AndroidViewModel(application) {
 
     private val financeAgent = FinanceAgent(application)
+    private val settingsStore = AiSettingsStore(application)
+    private var idleUnloadJob: Job? = null
 
     private val _messages = MutableStateFlow<List<AgentMessage>>(emptyList())
     val messages: StateFlow<List<AgentMessage>> = _messages.asStateFlow()
@@ -74,6 +78,17 @@ class AgentViewModel @Inject constructor(
                     reasoning = msg.reasoning,
                 )
             }
+        }
+    }
+
+    fun resumeLastSession() {
+        if (_isLoading.value || _messages.value.isNotEmpty() || _currentSessionId.value != null) return
+        // Only restore the previous conversation when navigating back inside the
+        // same foreground session. A fresh app launch starts with a new chat.
+        if (!AgentSessionPolicy.shouldResumeOnOpen()) return
+        viewModelScope.launch {
+            val latest = chatSessionDao.getAll().firstOrNull() ?: return@launch
+            loadSession(latest.id)
         }
     }
 
@@ -154,6 +169,7 @@ class AgentViewModel @Inject constructor(
     fun stop() {
         if (!_isLoading.value && _messages.value.none { it.isRunning }) return
         stopRequested = true
+        LocalLlmEngine.cancel()
         _isLoading.value = false
         _messages.value = _messages.value.toMutableList().also { list ->
             val idx = list.indexOfLast { it.isRunning }
@@ -211,60 +227,80 @@ class AgentViewModel @Inject constructor(
             }
         }
 
-        val response = try {
-            financeAgent.chat(
-                userMessage = text,
-                history = history,
-                onStepStart = {
-                    closeThinking()
-                },
-                onToolCall = { name, args ->
-                    closeThinking()
-                    steps += AgentStep(
-                        kind = AgentStepKind.TOOL,
-                        label = toolLabel(name),
-                        detail = toolDetail(args),
-                    )
-                    Log.d("AiAgent", "run step ${steps.size}: tool $name")
-                    publish()
-                },
-                onReasoning = { delta ->
-                    if (openThinking < 0) {
-                        thinkingStart = System.currentTimeMillis()
-                        steps += AgentStep(
-                            kind = AgentStepKind.THINKING,
-                            label = "Thinking",
-                            detail = "",
-                            isRunning = true,
-                        )
-                        openThinking = steps.lastIndex
-                        Log.d("AiAgent", "run step ${steps.size}: thinking segment opened")
-                        if (reasoningBuilder.isNotEmpty()) reasoningBuilder.append("\n\n")
-                    }
-                    steps[openThinking] = steps[openThinking].copy(
-                        detail = steps[openThinking].detail + delta,
-                    )
-                    reasoningBuilder.append(delta)
-                    publish()
-                },
-                onContent = { partial ->
-                    if (partial.isNotBlank()) {
-                        if (!msgAdded) {
-                            ensureMessage()
-                        }
-                        _messages.value = _messages.value.toMutableList().also {
-                            it[it.lastIndex] = it[it.lastIndex].copy(
-                                text = partial,
-                                steps = steps.toList(),
-                            )
-                        }
-                    }
-                },
-                shouldStop = { stopRequested },
+        val onStepStart: (Int) -> Unit = {
+            closeThinking()
+        }
+        val onToolCall: (String, String) -> Unit = { name, args ->
+            closeThinking()
+            steps += AgentStep(
+                kind = AgentStepKind.TOOL,
+                label = toolLabel(name),
+                detail = toolDetail(args),
             )
+            Log.d("AiAgent", "run step ${steps.size}: tool $name")
+            publish()
+        }
+        val onReasoning: (String) -> Unit = { delta ->
+            if (openThinking < 0) {
+                thinkingStart = System.currentTimeMillis()
+                steps += AgentStep(
+                    kind = AgentStepKind.THINKING,
+                    label = "Thinking",
+                    detail = "",
+                    isRunning = true,
+                )
+                openThinking = steps.lastIndex
+                Log.d("AiAgent", "run step ${steps.size}: thinking segment opened")
+                if (reasoningBuilder.isNotEmpty()) reasoningBuilder.append("\n\n")
+            }
+            steps[openThinking] = steps[openThinking].copy(
+                detail = steps[openThinking].detail + delta,
+            )
+            reasoningBuilder.append(delta)
+            publish()
+        }
+        val onContent: (String) -> Unit = { partial ->
+            if (partial.isNotBlank()) {
+                if (!msgAdded) {
+                    ensureMessage()
+                }
+                _messages.value = _messages.value.toMutableList().also {
+                    it[it.lastIndex] = it[it.lastIndex].copy(
+                        text = partial,
+                        steps = steps.toList(),
+                    )
+                }
+            }
+        }
+
+        val useLocal = settingsStore.provider == AiSettingsStore.PROVIDER_LOCAL
+        val response = try {
+            if (useLocal) {
+                LocalFinanceAgent(getApplication()).chat(
+                    userMessage = text,
+                    history = history,
+                    onStepStart = onStepStart,
+                    onToolCall = onToolCall,
+                    onReasoning = onReasoning,
+                    onContent = onContent,
+                    shouldStop = { stopRequested },
+                )
+            } else {
+                financeAgent.chat(
+                    userMessage = text,
+                    history = history,
+                    onStepStart = onStepStart,
+                    onToolCall = onToolCall,
+                    onReasoning = onReasoning,
+                    onContent = onContent,
+                    shouldStop = { stopRequested },
+                )
+            }
         } catch (e: Exception) {
             Log.d("AiAgent", "chat() threw: ${e.message}")
             "AI error: ${e.message ?: "Something went wrong"}"
+        } finally {
+            if (useLocal) scheduleLocalUnload()
         }
 
         closeThinking()
@@ -328,6 +364,22 @@ class AgentViewModel @Inject constructor(
         saveMessage(sessionId, "assistant", response, finalReasoning)
     }
 
+    private fun scheduleLocalUnload() {
+        idleUnloadJob?.cancel()
+        idleUnloadJob = viewModelScope.launch {
+            delay(120_000L)
+            LocalLlmEngine.unloadIfIdle(120_000L)
+        }
+    }
+
+    override fun onCleared() {
+        idleUnloadJob?.cancel()
+        super.onCleared()
+        if (settingsStore.provider == AiSettingsStore.PROVIDER_LOCAL) {
+            LocalLlmEngine.unloadAsync()
+        }
+    }
+
     fun deleteSession(id: Long) {
         viewModelScope.launch {
             chatMessageDao.deleteBySession(id)
@@ -387,3 +439,23 @@ data class AgentMessage(
 )
 
 enum class AgentMessageRole { USER, MODEL }
+
+/**
+ * Decides whether opening the Agent should restore the last chat. The first
+ * open after the app enters the foreground starts fresh; navigating away and
+ * back within the same session resumes the conversation.
+ */
+object AgentSessionPolicy {
+    @Volatile
+    private var openedSinceForeground = false
+
+    fun onAppForeground() {
+        openedSinceForeground = false
+    }
+
+    fun shouldResumeOnOpen(): Boolean {
+        val resume = openedSinceForeground
+        openedSinceForeground = true
+        return resume
+    }
+}
