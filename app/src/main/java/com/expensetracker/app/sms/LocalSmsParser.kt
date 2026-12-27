@@ -1,7 +1,7 @@
 package com.expensetracker.app.sms
 
 import android.content.Context
-import android.util.Log
+import com.expensetracker.app.ai.LocalAnalyticsLog
 import com.expensetracker.app.ai.LocalLlmEngine
 import com.expensetracker.app.ai.LocalModelStore
 import com.expensetracker.app.domain.model.Category
@@ -29,7 +29,6 @@ sealed interface LocalParseOutcome {
  */
 object LocalSmsParser {
 
-    private const val TAG = "LocalSmsParser"
     private const val MAX_AMOUNT = 50_000_000.0
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -106,6 +105,7 @@ JSON:
         if (!LocalLlmEngine.ensureLoaded(modelPath)) {
             return@withContext LocalParseOutcome.Failed("model load failed")
         }
+        val rawSms = message.body.replace("\n", " ")
 
         val output = try {
             LocalLlmEngine.generateChat(
@@ -118,20 +118,53 @@ JSON:
                 responseFormat = buildResponseSchema(),
             )
         } catch (e: Exception) {
-            Log.d(TAG, "generation failed: ${e.message}")
+            LocalAnalyticsLog.log(
+                "sms_parse_failed",
+                "stage" to "generate",
+                "sender" to message.address,
+                "sms" to rawSms,
+                "error" to e.message,
+            )
             return@withContext LocalParseOutcome.Failed(e.message ?: "generation failed")
         }
         val raw = extractJson(output) ?: run {
-            Log.d(TAG, "no json; model head: ${output.take(260).replace("\n", " ")}")
+            LocalAnalyticsLog.log(
+                "sms_parse_failed",
+                "stage" to "extract",
+                "sender" to message.address,
+                "sms" to rawSms,
+                "output" to output.take(260).replace("\n", " "),
+            )
             return@withContext LocalParseOutcome.Failed("no json in model output")
         }
 
         val obj = parseJsonObjectLenient(raw) ?: run {
-            Log.d(TAG, "invalid json raw: $raw")
+            LocalAnalyticsLog.log(
+                "sms_parse_failed",
+                "stage" to "parse",
+                "sender" to message.address,
+                "sms" to rawSms,
+                "raw" to raw.replace("\n", " "),
+            )
             return@withContext LocalParseOutcome.Failed("invalid json")
         }
-        Log.d(TAG, "raw json: $raw")
-        toOutcome(obj, message)
+        val outcome = toOutcome(obj, message)
+        val result = when (outcome) {
+            is LocalParseOutcome.Parsed -> {
+                val t = outcome.transaction
+                "type=${t.type} amount=${t.amount} merchant=${t.description} category=${t.category} date=${t.date} bank=${t.bankName} last4=${t.accountLast4}"
+            }
+            LocalParseOutcome.NotTransaction -> "not_transaction"
+            is LocalParseOutcome.Failed -> "failed reason=${outcome.reason}"
+        }
+        LocalAnalyticsLog.log(
+            "sms_parse_result",
+            "sender" to message.address,
+            "sms" to rawSms,
+            "raw" to raw.replace("\n", " "),
+            "result" to result,
+        )
+        outcome
     }
 
     private fun parseJsonObjectLenient(raw: String): JsonObject? {

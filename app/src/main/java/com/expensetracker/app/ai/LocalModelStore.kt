@@ -46,9 +46,6 @@ object LocalModelStore {
     /** Order shown in the UI. */
     val models: List<LocalModel> = listOf(QWEN35)
 
-    /** ChatML BOS token used by LFM2's GGUF chat template. */
-    const val CHAT_BOS = "<|startoftext|>"
-
     // Compatibility aliases for the original single-model code paths.
     const val MODEL_ID = "qwen3.5-0.8b-litertlm-mixed48"
     const val DISPLAY_NAME = "Qwen3.5 0.8B"
@@ -129,27 +126,6 @@ object LocalModelStore {
 
     fun anyDownloaded(context: Context): Boolean =
         models.any { isDownloaded(context, it) }
-
-    /** Deletes GGUF files left behind after a model entry is replaced/removed. */
-    fun cleanupOrphaned(context: Context): List<String> {
-        val dir = File(context.filesDir, "models")
-        if (!dir.exists()) return emptyList()
-        val keep = models.flatMap { listOf(it.fileName, "${it.fileName}.part") }.toSet()
-        val removed = mutableListOf<String>()
-        dir.listFiles()?.forEach { file ->
-            if (file.isFile &&
-                (file.name.endsWith(".gguf") || file.name.endsWith(".litertlm") || file.name.endsWith(".part")) &&
-                file.name !in keep
-            ) {
-                val mb = file.length() / (1024 * 1024)
-                if (file.delete()) removed += "${file.name} (${mb} MB)"
-            }
-        }
-        if (removed.isNotEmpty()) {
-            android.util.Log.d("LocalModelStore", "Removed old models: ${removed.joinToString()}")
-        }
-        return removed
-    }
 
     /** SMS parser and chat both use the single local model when downloaded. */
     fun parserModel(context: Context): LocalModel? =

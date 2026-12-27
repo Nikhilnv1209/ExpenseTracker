@@ -74,6 +74,7 @@ import com.expensetracker.app.domain.model.Category
 import com.expensetracker.app.domain.model.Transaction
 import com.expensetracker.app.ui.feature.home.categoryColor
 import com.expensetracker.app.ui.feature.home.categoryIcon
+import com.expensetracker.app.ui.theme.AppTheme
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -210,7 +211,7 @@ fun TransactionDetailSheet(
                     ) {
             GlassCard(
                 shape = RoundedCornerShape(12.dp),
-                tint = Color(0xFF7C3AED),
+                tint = AppTheme.colors.gold,
                 tintAlpha = 0.06f,
                 borderAlpha = 0.08f,
             ) {
@@ -245,7 +246,7 @@ fun TransactionDetailSheet(
                                 text = "Save",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF7C3AED),
+                                color = AppTheme.colors.gold,
                                 modifier = Modifier
                                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                                         val trimmed = aliasText.trim()
@@ -270,9 +271,9 @@ fun TransactionDetailSheet(
                         placeholder = { Text("Enter alias...") },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF7C3AED),
+                            focusedBorderColor = AppTheme.colors.gold,
                             unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
-                            cursorColor = Color(0xFF7C3AED),
+                            cursorColor = AppTheme.colors.gold,
                         ),
                         shape = RoundedCornerShape(10.dp),
                     )
@@ -288,7 +289,7 @@ fun TransactionDetailSheet(
                     Icon(
                         imageVector = Icons.Rounded.Edit,
                         contentDescription = "Edit alias",
-                        tint = Color(0xFF7C3AED),
+                        tint = AppTheme.colors.gold,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(12.dp))
@@ -297,7 +298,7 @@ fun TransactionDetailSheet(
                         text = if (transaction.alias != null) "Alias: ${transaction.alias}" else "Set Alias",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFF7C3AED),
+                        color = AppTheme.colors.gold,
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
@@ -317,7 +318,7 @@ fun TransactionDetailSheet(
 
         GlassCard(
             shape = RoundedCornerShape(12.dp),
-            tint = Color(0xFF7C3AED),
+            tint = AppTheme.colors.gold,
             tintAlpha = 0.06f,
             borderAlpha = 0.08f,
         ) {
@@ -352,7 +353,7 @@ fun TransactionDetailSheet(
                                 text = "Save",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF7C3AED),
+                                color = AppTheme.colors.gold,
                                 modifier = Modifier
                                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                                         onSetCustomTitle(customTitleText.trim().ifBlank { null })
@@ -376,9 +377,9 @@ fun TransactionDetailSheet(
                         placeholder = { Text(transaction.title) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF7C3AED),
+                            focusedBorderColor = AppTheme.colors.gold,
                             unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
-                            cursorColor = Color(0xFF7C3AED),
+                            cursorColor = AppTheme.colors.gold,
                         ),
                         shape = RoundedCornerShape(10.dp),
                     )
@@ -394,7 +395,7 @@ fun TransactionDetailSheet(
                     Icon(
                         imageVector = Icons.Rounded.Edit,
                         contentDescription = "Rename transaction",
-                        tint = Color(0xFF7C3AED),
+                        tint = AppTheme.colors.gold,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(12.dp))
@@ -403,7 +404,7 @@ fun TransactionDetailSheet(
                             text = if (transaction.customTitle != null) "Rename: ${transaction.customTitle}" else "Rename this transaction",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color(0xFF7C3AED),
+                            color = AppTheme.colors.gold,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
@@ -538,7 +539,7 @@ fun TransactionDetailSheet(
 
         GlassCard(
             shape = RoundedCornerShape(12.dp),
-            tint = Color(0xFF7C3AED),
+            tint = AppTheme.colors.gold,
             tintAlpha = 0.06f,
             borderAlpha = 0.08f,
         ) {
@@ -560,9 +561,9 @@ fun TransactionDetailSheet(
                         minLines = 2,
                         maxLines = 4,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF7C3AED),
+                            focusedBorderColor = AppTheme.colors.gold,
                             unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
-                            cursorColor = Color(0xFF7C3AED),
+                            cursorColor = AppTheme.colors.gold,
                         ),
                         shape = RoundedCornerShape(10.dp),
                     )
@@ -585,7 +586,7 @@ fun TransactionDetailSheet(
                             text = "Save",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF7C3AED),
+                            color = AppTheme.colors.gold,
                             modifier = Modifier
                                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                                     val trimmed = noteText.trim()
@@ -607,7 +608,7 @@ fun TransactionDetailSheet(
                     Icon(
                         imageVector = Icons.Rounded.Edit,
                         contentDescription = "Edit note",
-                        tint = Color(0xFF7C3AED),
+                        tint = AppTheme.colors.gold,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(12.dp))
@@ -616,7 +617,7 @@ fun TransactionDetailSheet(
                             text = "Note",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color(0xFF7C3AED),
+                            color = AppTheme.colors.gold,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
@@ -657,7 +658,7 @@ fun TransactionDetailSheet(
 
         GlassCard(
             shape = RoundedCornerShape(12.dp),
-            tint = if (reminder != null) Color(0xFF2196F3) else Color(0xFF7C3AED),
+            tint = if (reminder != null) Color(0xFF2196F3) else AppTheme.colors.gold,
             tintAlpha = 0.06f,
             borderAlpha = 0.08f,
         ) {
@@ -671,7 +672,7 @@ fun TransactionDetailSheet(
                 Icon(
                     imageVector = Icons.Rounded.Notifications,
                     contentDescription = "Reminder",
-                    tint = if (reminder != null) Color(0xFF2196F3) else Color(0xFF7C3AED),
+                    tint = if (reminder != null) Color(0xFF2196F3) else AppTheme.colors.gold,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(12.dp))
@@ -684,7 +685,7 @@ fun TransactionDetailSheet(
                         } else "Set Reminder",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (reminder != null) Color(0xFF2196F3) else Color(0xFF7C3AED),
+                        color = if (reminder != null) Color(0xFF2196F3) else AppTheme.colors.gold,
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
@@ -926,7 +927,7 @@ internal fun ReminderPanel(
 
             GlassCard(
                 shape = RoundedCornerShape(14.dp),
-                tint = Color(0xFF7C3AED),
+                tint = AppTheme.colors.gold,
                 tintAlpha = 0.05f,
                 borderAlpha = 0.07f,
             ) {
@@ -1167,7 +1168,7 @@ internal fun ReminderPanel(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
-                                        .background(if (isAM) Color(0xFF7C3AED) else Color.Transparent)
+                                        .background(if (isAM) AppTheme.colors.gold else Color.Transparent)
                                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { isAM = true }
                                         .padding(horizontal = 16.dp, vertical = 10.dp),
                                 ) {
@@ -1181,7 +1182,7 @@ internal fun ReminderPanel(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp))
-                                        .background(if (!isAM) Color(0xFF7C3AED) else Color.Transparent)
+                                        .background(if (!isAM) AppTheme.colors.gold else Color.Transparent)
                                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { isAM = false }
                                         .padding(horizontal = 16.dp, vertical = 10.dp),
                                 ) {
@@ -1216,7 +1217,7 @@ internal fun ReminderPanel(
                                 text = "OK",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF7C3AED),
+                                color = AppTheme.colors.gold,
                                 modifier = Modifier
                                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                                         val h = if (isAM) {
@@ -1420,10 +1421,10 @@ private fun CustomDatePickerDialog(
                                         java.time.YearMonth.of(displayYear, displayMonth + 1).lengthOfMonth()
                                     )
                                 }
-                                .background(Color(0xFF7C3AED).copy(alpha = 0.12f), CircleShape),
+                                .background(AppTheme.colors.gold.copy(alpha = 0.12f), CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("\u276E", fontSize = 14.sp, color = Color(0xFF7C3AED))
+                            Text("\u276E", fontSize = 14.sp, color = AppTheme.colors.gold)
                         }
                         Text(
                             text = "${fullMonthsArray[displayMonth]} $displayYear",
@@ -1440,10 +1441,10 @@ private fun CustomDatePickerDialog(
                                         java.time.YearMonth.of(displayYear, displayMonth + 1).lengthOfMonth()
                                     )
                                 }
-                                .background(Color(0xFF7C3AED).copy(alpha = 0.12f), CircleShape),
+                                .background(AppTheme.colors.gold.copy(alpha = 0.12f), CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("\u276F", fontSize = 14.sp, color = Color(0xFF7C3AED))
+                            Text("\u276F", fontSize = 14.sp, color = AppTheme.colors.gold)
                         }
                     }
 
@@ -1492,8 +1493,8 @@ private fun CustomDatePickerDialog(
                                             .size(34.dp)
                                             .background(
                                                 color = when {
-                                                    isPicked -> Color(0xFF7C3AED)
-                                                    isToday -> Color(0xFF7C3AED).copy(alpha = 0.2f)
+                                                    isPicked -> AppTheme.colors.gold
+                                                    isToday -> AppTheme.colors.gold.copy(alpha = 0.2f)
                                                     else -> Color.Transparent
                                                 },
                                                 shape = CircleShape,
@@ -1506,7 +1507,7 @@ private fun CustomDatePickerDialog(
                                             fontWeight = if (isPicked || isToday) FontWeight.Bold else FontWeight.Normal,
                                             color = when {
                                                 isPicked -> Color.White
-                                                isToday -> Color(0xFF7C3AED)
+                                                isToday -> AppTheme.colors.gold
                                                 else -> Color.White.copy(alpha = 0.7f)
                                             },
                                         )
@@ -1537,7 +1538,7 @@ private fun CustomDatePickerDialog(
                             text = "OK",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF7C3AED),
+                            color = AppTheme.colors.gold,
                             modifier = Modifier
                                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                                     onConfirm(java.time.LocalDate.of(displayYear, displayMonth + 1, pickedDay).toEpochDay())

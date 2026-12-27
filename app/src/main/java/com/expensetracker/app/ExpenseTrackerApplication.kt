@@ -35,6 +35,8 @@ class ExpenseTrackerApplication : Application() {
         super.onCreate()
         // Apply any staged database restore before Room opens its connection.
         BackupPendingRestore.apply(this)
+        com.expensetracker.app.ai.LocalAnalyticsLog.init(this)
+        com.expensetracker.app.ai.LocalAnalyticsLog.log("app_started")
         TransactionNotificationHelper.createChannels(this)
         DailySummaryWorker.schedule(this)
 

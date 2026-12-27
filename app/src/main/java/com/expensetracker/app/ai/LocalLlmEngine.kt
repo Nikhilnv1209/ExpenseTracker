@@ -30,8 +30,6 @@ import kotlinx.coroutines.withContext
  */
 object LocalLlmEngine {
 
-    private const val TAG = "LocalLlm"
-
     private val mutex = Mutex()
 
     @Volatile
@@ -71,6 +69,7 @@ object LocalLlmEngine {
             return true
         }
         unloadLocked()
+        val startedAt = System.currentTimeMillis()
         val backends = listOf(Backend.GPU(), Backend.CPU(threadCount = threads))
         for (backend in backends) {
             var candidate: Engine? = null
@@ -87,16 +86,26 @@ object LocalLlmEngine {
                 loadedPath = path
                 loadedBackend = backend.name
                 lastUsedAt = System.currentTimeMillis()
-                Log.d(TAG, "model loaded path=$path backend=${backend.name} threads=$threads")
+                LocalAnalyticsLog.log(
+                    "model_loaded",
+                    "backend" to backend.name,
+                    "threads" to threads,
+                    "ms" to (System.currentTimeMillis() - startedAt),
+                    "path" to path,
+                )
                 return true
             } catch (t: Throwable) {
-                Log.d(TAG, "LiteRT-LM init failed backend=${backend.name}: ${t.message}")
+                LocalAnalyticsLog.log(
+                    "model_load_attempt_failed",
+                    "backend" to backend.name,
+                    "error" to t.message,
+                )
                 runCatching { candidate?.close() }
             }
         }
         loadedPath = null
         engine = null
-        Log.e(TAG, "model load failed path=$path")
+        LocalAnalyticsLog.log("model_load_failed", "path" to path)
         return false
     }
 
@@ -114,7 +123,7 @@ object LocalLlmEngine {
             engine = null
             loadedPath = null
             loadedBackend = ""
-            Log.d(TAG, "model unloaded")
+            LocalAnalyticsLog.log("model_unloaded")
         }
     }
 
@@ -208,11 +217,23 @@ object LocalLlmEngine {
                 )
                 val output = response.toString()
                 if (output.isNotEmpty()) onDelta(output)
-                Log.d(
-                    TAG,
-                    "generate done in ${System.currentTimeMillis() - startedAt}ms chars=${output.length} maxTokens=$maxTokens backend=$loadedBackend",
+                LocalAnalyticsLog.log(
+                    "generate_done",
+                    "ms" to (System.currentTimeMillis() - startedAt),
+                    "chars" to output.length,
+                    "max_tokens" to maxTokens,
+                    "schema" to (responseFormat != null),
+                    "backend" to loadedBackend,
                 )
                 output
+            } catch (t: Throwable) {
+                LocalAnalyticsLog.log(
+                    "generate_failed",
+                    "ms" to (System.currentTimeMillis() - startedAt),
+                    "error" to t.message,
+                    "backend" to loadedBackend,
+                )
+                throw t
             } finally {
                 runningConversation = null
                 runCatching { conversation?.close() }
