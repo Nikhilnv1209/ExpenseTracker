@@ -105,6 +105,7 @@ import com.expensetracker.app.ui.components.GlassSurface
 import com.expensetracker.app.ui.components.IconOrb
 import com.expensetracker.app.ui.components.LiquidGlassLayout
 import com.expensetracker.app.ui.components.SegmentedTextTabs
+import com.expensetracker.app.ui.components.TransactionRow
 import com.expensetracker.app.ui.components.TransactionDetailSheet
 import com.expensetracker.app.ui.components.TrendChart
 import com.expensetracker.app.ui.components.WarmBackdrop
@@ -218,7 +219,7 @@ fun HomeScreen(
                             top = 8.dp,
                             bottom = 128.dp,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         item {
                             HomeHeader(
@@ -227,6 +228,7 @@ fun HomeScreen(
                                 onProfileClick = onOpenProfile,
                             )
                         }
+                        item { Spacer(Modifier.height(2.dp)) }
                         item {
                             BalanceCard(
                                 currency = selectedCurrency,
@@ -234,6 +236,7 @@ fun HomeScreen(
                                 onCycle = { viewModel.cycleBalanceMode() },
                             )
                         }
+                        item { Spacer(Modifier.height(2.dp)) }
                         item {
                             AnalyticsCard(
                                 uiState = uiState,
@@ -241,7 +244,7 @@ fun HomeScreen(
                                 onMonthChanged = viewModel::setSelectedMonth,
                             )
                         }
-                        item { Spacer(Modifier.height(8.dp)) }
+                        item { Spacer(Modifier.height(2.dp)) }
                         item { RecentHeader(onSeeAll = onSeeAll) }
 
                         if (uiState.isLoading) {
@@ -259,7 +262,7 @@ fun HomeScreen(
 
                         items(uiState.transactions.size) { index ->
                             val transaction = uiState.transactions[index]
-                            TransactionCard(
+                            TransactionRow(
                                 transaction = transaction,
                                 currency = selectedCurrency,
                                 onClick = { onOpenTransaction(transaction.id) },
@@ -1197,20 +1200,21 @@ private fun RecentHeader(onSeeAll: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "Recent",
-            style = MaterialTheme.typography.titleLarge,
+            text = "Recent activity",
+            style = MaterialTheme.typography.headlineMedium,
             color = c.textPrimary,
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
+                .clip(CircleShape)
+                .background(c.gold.copy(alpha = 0.10f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onSeeAll,
                 )
-                .padding(vertical = 4.dp, horizontal = 2.dp),
+                .padding(vertical = 6.dp, horizontal = 10.dp),
         ) {
             Text(text = "See all", style = MaterialTheme.typography.labelMedium, color = c.gold)
             Icon(
@@ -1235,13 +1239,14 @@ private fun TransactionCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(c.cardRaised.copy(alpha = 0.80f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
             )
-            .padding(vertical = 7.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

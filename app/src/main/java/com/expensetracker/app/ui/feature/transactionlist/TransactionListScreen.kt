@@ -1,6 +1,8 @@
 package com.expensetracker.app.ui.feature.transactionlist
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,7 +56,9 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.expensetracker.app.domain.model.Category
 import com.expensetracker.app.domain.model.Transaction
+import com.expensetracker.app.ui.components.Dot
 import com.expensetracker.app.ui.components.GlassSurface
+import com.expensetracker.app.ui.components.TransactionRow
 import com.expensetracker.app.ui.components.WarmBackdrop
 import com.expensetracker.app.ui.feature.home.Currency
 import com.expensetracker.app.ui.feature.home.FilterPeriod
@@ -124,44 +128,39 @@ fun TransactionListScreen(
                 modifier = Modifier
                     .statusBarsPadding()
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .height(74.dp)
                     .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Activity",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = c.textPrimary,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = when (val count = uiState.transactions.size) {
+                            0 -> "No transactions yet"
+                            1 -> "1 transaction"
+                            else -> "$count transactions"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textMuted,
+                    )
+                }
                 Box(
                     modifier = Modifier
-                        .size(8.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF8FA882)),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Activity",
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
-                    color = c.textPrimary,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "LIVE LEDGER",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.3.sp,
-                    ),
-                    color = c.goldSoft,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(c.gold.copy(alpha = 0.10f))
-                        .border(1.dp, c.gold.copy(alpha = 0.20f), CircleShape)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF241F1C))
-                        .border(1.dp, c.gold.copy(alpha = 0.25f), CircleShape),
+                        .background(
+                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                listOf(
+                                    c.gold.copy(alpha = 0.24f),
+                                    c.cardRaised.copy(alpha = 0.85f),
+                                )
+                            )
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -227,7 +226,7 @@ fun TransactionListScreen(
                     top = 2.dp,
                     bottom = 110.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (uiState.isLoading && uiState.transactions.isEmpty()) {
                     item {
@@ -248,16 +247,17 @@ fun TransactionListScreen(
 
                 grouped.entries.sortedByDescending { it.key }.forEach { (month, transactions) ->
                     val monthNet = transactions.sumOf { if (it.isIncome) it.amount else -it.amount }
-                    stickyHeader(key = month.toString()) {
+                    item(key = month.toString()) {
                         MonthHeader(
                             month = month.format(monthTitle),
+                            count = transactions.size,
                             total = monthNet,
                             currency = currency,
                         )
                     }
 
                     items(transactions, key = { it.id }) { transaction ->
-                        ActivityRow(
+                        TransactionRow(
                             transaction = transaction,
                             currency = currency,
                             onClick = { onOpenTransaction(transaction.id) },
@@ -278,23 +278,23 @@ private fun SearchPill(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(44.dp)
             .clip(CircleShape)
-            .background(c.card.copy(alpha = 0.9f))
-            .padding(horizontal = 16.dp),
+            .background(c.card.copy(alpha = 0.55f))
+            .padding(horizontal = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             Icons.Rounded.Search,
             contentDescription = null,
-            tint = c.gold.copy(alpha = 0.7f),
-            modifier = Modifier.size(19.dp),
+            tint = c.textMuted.copy(alpha = 0.75f),
+            modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(10.dp))
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) {
                 Text(
-                    text = "Search transactions, merchants, or SMS…",
+                    text = "Search transactions or merchants…",
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                     color = c.textMuted.copy(alpha = 0.6f),
                     maxLines = 1,
@@ -341,53 +341,70 @@ private fun FilterPill(
     onClick: () -> Unit,
 ) {
     val c = AppTheme.colors
+    val bg by animateColorAsState(
+        targetValue = if (selected) c.gold.copy(alpha = 0.15f) else c.card.copy(alpha = 0.45f),
+        animationSpec = tween(220),
+        label = "filter_bg",
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) c.gold else c.textMuted,
+        animationSpec = tween(200),
+        label = "filter_text",
+    )
     Text(
         text = label,
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
-        color = if (selected) c.goldSoft else c.textMuted,
+        color = textColor,
         maxLines = 1,
         modifier = Modifier
             .clip(CircleShape)
-            .background(if (selected) Color(0xFF262D24) else c.card.copy(alpha = 0.75f))
+            .background(bg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 13.dp, vertical = 7.dp),
     )
 }
 
 @Composable
-private fun MonthHeader(month: String, total: Double, currency: Currency) {
+private fun MonthHeader(month: String, count: Int, total: Double, currency: Currency) {
     val c = AppTheme.colors
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 6.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(c.card)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(top = 8.dp, bottom = 2.dp),
     ) {
-        Text(
-            text = month,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-            color = c.textPrimary,
-        )
-        Spacer(Modifier.width(6.dp))
-        Box(
+        Row(
             modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(c.gold),
-        )
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = "${if (total < 0) "−" else "+"}${formatAmount(kotlin.math.abs(total), currency)}",
-            style = AppType.amount(14, FontWeight.SemiBold),
-            color = c.goldSoft,
-        )
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(c.card.copy(alpha = 0.85f))
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Dot(color = c.gold, size = 6.dp, glow = false)
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = month,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = c.textPrimary,
+                )
+                Spacer(Modifier.height(1.dp))
+                Text(
+                    text = if (count == 1) "1 transaction" else "$count transactions",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.textFaint,
+                )
+            }
+            Text(
+                text = "${if (total < 0) "−" else "+"}${formatAmount(kotlin.math.abs(total), currency)}",
+                style = AppType.amount(15, FontWeight.SemiBold),
+                color = if (total >= 0) c.income else c.expense,
+            )
+        }
     }
 }
 
