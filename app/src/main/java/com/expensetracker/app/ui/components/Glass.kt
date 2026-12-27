@@ -335,37 +335,53 @@ fun SegmentedTextTabs(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val c = AppTheme.colors
     Row(
         modifier = modifier
             .clip(CircleShape)
             .background(c.canvas.copy(alpha = 0.55f))
-            .padding(4.dp),
+            .padding(if (compact) 3.dp else 4.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         labels.forEachIndexed { index, label ->
             val active = index == selectedIndex
+            val activeBg by animateColorAsState(
+                targetValue = if (active) c.cardRaised else Color.Transparent,
+                animationSpec = tween(220),
+                label = "seg_bg",
+            )
+            val activeTextColor by animateColorAsState(
+                targetValue = if (active) c.textPrimary else c.textFaint,
+                animationSpec = tween(200),
+                label = "seg_text",
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(if (active) c.cardRaised else Color.Transparent)
+                    .background(activeBg)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                     ) { onSelect(index) }
-                    .padding(horizontal = if (active) 14.dp else 12.dp, vertical = 6.dp),
+                    .padding(
+                        horizontal = if (compact) 8.dp else if (active) 14.dp else 12.dp,
+                        vertical = if (compact) 5.dp else 6.dp,
+                    ),
             ) {
                 if (active) {
-                    Dot(color = c.secondary, size = 5.dp, glow = false)
-                    Spacer(Modifier.width(6.dp))
+                    Dot(color = c.secondary, size = if (compact) 4.dp else 5.dp, glow = false)
+                    Spacer(Modifier.width(if (compact) 3.dp else 6.dp))
                 }
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (active) c.textPrimary else c.textFaint,
+                    style = if (compact) MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp) else MaterialTheme.typography.labelSmall,
+                    color = activeTextColor,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

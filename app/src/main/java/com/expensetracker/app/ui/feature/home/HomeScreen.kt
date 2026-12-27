@@ -3,9 +3,21 @@ package com.expensetracker.app.ui.feature.home
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.expensetracker.app.R
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -22,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -208,9 +221,12 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
                         item {
-                            HomeTopBar(onProfileClick = onOpenProfile)
+                            HomeHeader(
+                                uiState = uiState,
+                                currency = selectedCurrency,
+                                onProfileClick = onOpenProfile,
+                            )
                         }
-                        item { GreetingBlock(uiState = uiState, currency = selectedCurrency) }
                         item {
                             BalanceCard(
                                 currency = selectedCurrency,
@@ -306,7 +322,11 @@ fun HomeScreen(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun HomeTopBar(onProfileClick: () -> Unit) {
+private fun HomeHeader(
+    uiState: HomeUiState,
+    currency: Currency,
+    onProfileClick: () -> Unit,
+) {
     val c = AppTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -314,90 +334,46 @@ private fun HomeTopBar(onProfileClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(color = c.gold, size = 6.dp)
-            Spacer(Modifier.width(8.dp))
-            Text("Home", style = MaterialTheme.typography.titleLarge, color = c.textPrimary)
-        }
-        Box(
-            modifier = Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onProfileClick),
-            contentAlignment = Alignment.Center,
-        ) {
             Box(
-                modifier = Modifier.size(32.dp).clip(CircleShape).background(c.cardRaised.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(13.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Person, contentDescription = "Profile", tint = c.gold, modifier = Modifier.size(18.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun GreetingBlock(uiState: HomeUiState, currency: Currency) {
-    val c = AppTheme.colors
-    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
-    val greeting = when (hour) {
-        in 5..11 -> "Good morning"
-        in 12..16 -> "Good afternoon"
-        in 17..20 -> "Good evening"
-        else -> "Good night"
-    }
-    val today = remember { LocalDate.now() }
-    val todayLabel = remember { today.format(DateTimeFormatter.ofPattern("EEEE, d MMM")) }
-
-    val todayTotal = uiState.dailyExpenses
-        .firstOrNull { it.epochDay == today.toEpochDay() }
-        ?.total ?: 0.0
-    val todayCount = uiState.transactions.count { it.date == today }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top,
-    ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Dot(color = c.secondary, size = 6.dp)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = todayLabel.uppercase(),
-                    style = AppType.eyebrow,
-                    color = c.textFaint,
+                Image(
+                    painter = painterResource(R.mipmap.ic_launcher_foreground),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.requiredSize(64.dp),
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.width(4.dp))
             Text(
-                text = greeting,
-                style = MaterialTheme.typography.headlineLarge,
+                text = "Cashlane",
+                style = MaterialTheme.typography.headlineMedium,
                 color = c.textPrimary,
             )
         }
-
-        Column(horizontalAlignment = Alignment.End) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Dot(color = c.gold, size = 5.dp)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "Today",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.textMuted,
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(
+                            c.gold.copy(alpha = 0.24f),
+                            c.cardRaised.copy(alpha = 0.85f),
+                        )
+                    )
                 )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = formatAmount(todayTotal, currency),
-                    style = AppType.amount(12, FontWeight.SemiBold),
-                    color = c.gold,
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = when (todayCount) {
-                    0 -> "No activity"
-                    1 -> "1 transaction"
-                    else -> "$todayCount transactions"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = c.textFaint,
+                .clickable(onClick = onProfileClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.Person,
+                contentDescription = "Profile",
+                tint = c.gold,
+                modifier = Modifier.size(18.dp),
             )
         }
     }
@@ -610,7 +586,13 @@ private fun AnalyticsCard(
                         color = c.textPrimary,
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(c.card.copy(alpha = 0.5f))
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
                     MonthChevron(Icons.Rounded.KeyboardArrowLeft) {
                         onMonthChanged(uiState.selectedMonth.minusMonths(1))
                     }
@@ -622,27 +604,60 @@ private fun AnalyticsCard(
 
             Spacer(Modifier.height(10.dp))
 
-            SegmentedTextTabs(
-                labels = listOf("Calendar", "Category", "Banks"),
-                selectedIndex = page,
-                onSelect = { page = it },
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SegmentedTextTabs(
+                    labels = listOf("Calendar", "Category", "Banks"),
+                    selectedIndex = page,
+                    onSelect = { page = it },
+                    compact = true,
+                )
+                if (page == 0) {
+                    SegmentedTextTabs(
+                        labels = listOf("Month", "Week"),
+                        selectedIndex = calendarMode,
+                        onSelect = { calendarMode = it },
+                        compact = true,
+                    )
+                }
+            }
 
             Spacer(Modifier.height(8.dp))
 
-            when (page) {
-                0 -> CalendarPage(
-                    uiState = uiState,
-                    currency = currency,
-                    mode = calendarMode,
-                    onModeChange = { calendarMode = it },
-                    selectedDate = LocalDate.ofEpochDay(selectedEpochDay),
-                    onSelectDate = { selectedEpochDay = it.toEpochDay() },
-                    onMonthChanged = onMonthChanged,
-                )
-                1 -> CategoryPage(uiState)
-                else -> BankPage(uiState)
+            AnimatedContent(
+                targetState = page,
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    (
+                        slideInHorizontally(
+                            animationSpec = tween(300, easing = FastOutSlowInEasing),
+                        ) { width -> if (forward) width / 5 else -width / 5 } +
+                            fadeIn(tween(220, easing = FastOutSlowInEasing))
+                        ) togetherWith (
+                        slideOutHorizontally(
+                            animationSpec = tween(300, easing = FastOutSlowInEasing),
+                        ) { width -> if (forward) -width / 7 else width / 7 } +
+                            fadeOut(tween(160, easing = FastOutSlowInEasing))
+                        ) using SizeTransform(clip = false)
+                },
+                label = "analytics_page",
+            ) { currentPage ->
+                when (currentPage) {
+                    0 -> CalendarPage(
+                        uiState = uiState,
+                        currency = currency,
+                        mode = calendarMode,
+                        onModeChange = { calendarMode = it },
+                        selectedDate = LocalDate.ofEpochDay(selectedEpochDay),
+                        onSelectDate = { selectedEpochDay = it.toEpochDay() },
+                        onMonthChanged = onMonthChanged,
+                    )
+                    1 -> CategoryPage(uiState)
+                    else -> BankPage(uiState)
+                }
             }
     }
 }
@@ -652,9 +667,8 @@ private fun MonthChevron(icon: ImageVector, onClick: () -> Unit) {
     val c = AppTheme.colors
     Box(
         modifier = Modifier
-            .size(32.dp)
+            .size(27.dp)
             .clip(CircleShape)
-            .background(c.cardRaised.copy(alpha = 0.6f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -662,7 +676,7 @@ private fun MonthChevron(icon: ImageVector, onClick: () -> Unit) {
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = c.textFaint, modifier = Modifier.size(16.dp))
+        Icon(icon, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -723,21 +737,24 @@ private fun CalendarPage(
     }
 
     Column(modifier = Modifier.fillMaxWidth().then(pinchModifier)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SegmentedTextTabs(
-                labels = listOf("Month", "Week"),
-                selectedIndex = mode,
-                onSelect = onModeChange,
-            )
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        Crossfade(targetState = mode, animationSpec = tween(200), label = "calendar_mode") { current ->
+        AnimatedContent(
+            targetState = mode,
+            transitionSpec = {
+                val forward = targetState > initialState
+                (
+                    slideInHorizontally(
+                        animationSpec = tween(300, easing = FastOutSlowInEasing),
+                    ) { width -> if (forward) width / 4 else -width / 4 } +
+                        fadeIn(tween(220, easing = FastOutSlowInEasing))
+                    ) togetherWith (
+                    slideOutHorizontally(
+                        animationSpec = tween(300, easing = FastOutSlowInEasing),
+                    ) { width -> if (forward) -width / 5 else width / 5 } +
+                        fadeOut(tween(160, easing = FastOutSlowInEasing))
+                    ) using SizeTransform(clip = false)
+            },
+            label = "calendar_mode",
+        ) { current ->
             if (current == 0) {
                 MonthTrendCalendar(
                     uiState = uiState,
