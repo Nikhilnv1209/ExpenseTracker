@@ -680,7 +680,7 @@ fun AiAgentSettingsScreen(
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                     val options = buildList {
-                        add(Triple("local", "On-device", "Qwen3.5 0.8B · private, offline"))
+                        add(Triple("local", "On-device", "${LocalModelStore.DISPLAY_NAME} · private, offline"))
                         addAll(providerPresets.map { Triple(it.id, it.label, it.baseUrl) })
                         add(Triple("custom", "Custom endpoint", "Any OpenAI-compatible base URL"))
                     }

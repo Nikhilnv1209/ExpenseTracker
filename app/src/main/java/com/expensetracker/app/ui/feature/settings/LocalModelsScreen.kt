@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,7 +74,10 @@ fun LocalModelsScreen(
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<LocalModel?>(null) }
-    val anyDownloaded = LocalModelStore.anyDownloaded(context)
+    var pendingDeleteFile by remember { mutableStateOf<LocalModelStore.StoredModel?>(null) }
+    var storedFiles by remember { mutableStateOf(LocalModelStore.storedModels(context)) }
+    LaunchedEffect(states) { storedFiles = LocalModelStore.storedModels(context) }
+    val anyDownloaded = LocalModelStore.parserModel(context) != null
 
     Scaffold(
         containerColor = colors.canvas,
@@ -128,6 +132,22 @@ fun LocalModelsScreen(
                     onCancel = { LocalModelStore.cancel(model) },
                     onDelete = { pendingDelete = model },
                 )
+            }
+
+            if (storedFiles.isNotEmpty()) {
+                Text(
+                    "Downloaded models",
+                    color = colors.textPrimary,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                )
+                storedFiles.forEach { file ->
+                    StoredModelRow(
+                        file = file,
+                        onDelete = { pendingDeleteFile = file },
+                    )
+                }
             }
 
             if (anyDownloaded) {
@@ -276,6 +296,7 @@ fun LocalModelsScreen(
                     pendingDelete = null
                     LocalLlmEngine.unloadAsync()
                     LocalModelStore.delete(context, model)
+                    storedFiles = LocalModelStore.storedModels(context)
                     testResult = null
                 }) { Text("Delete", color = colors.expense, fontSize = 13.sp) }
             },
@@ -285,6 +306,76 @@ fun LocalModelsScreen(
                 }
             },
         )
+    }
+
+    pendingDeleteFile?.let { file ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteFile = null },
+            containerColor = colors.cardRaised,
+            title = { Text("Delete ${file.fileName}?", color = colors.textPrimary, fontSize = 17.sp) },
+            text = {
+                Text(
+                    "The ${file.sizeBytes / (1024 * 1024)} MB model file will be removed from this phone.",
+                    color = colors.textMuted,
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDeleteFile = null
+                    LocalLlmEngine.unloadAsync()
+                    LocalModelStore.deleteStored(context, file.fileName)
+                    storedFiles = LocalModelStore.storedModels(context)
+                    testResult = null
+                }) { Text("Delete", color = colors.expense, fontSize = 13.sp) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteFile = null }) {
+                    Text("Cancel", color = colors.textMuted, fontSize = 13.sp)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun StoredModelRow(
+    file: LocalModelStore.StoredModel,
+    onDelete: () -> Unit,
+) {
+    val colors = AppTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.card.copy(alpha = 0.42f))
+            .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                file.displayName,
+                color = colors.textPrimary,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "${file.sizeBytes / (1024 * 1024)} MB · ${file.fileName}",
+                color = colors.textMuted,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
+        TextButton(
+            onClick = onDelete,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            Text("Delete", color = colors.expense, fontSize = 13.sp, maxLines = 1)
+        }
     }
 }
 

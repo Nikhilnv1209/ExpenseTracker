@@ -15,7 +15,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 /**
- * Runs the finance agent against the on-device Qwen GGUF. Mirrors the callback
+ * Runs the finance agent against the on-device GGUF. Mirrors the callback
  * contract of [FinanceAgent.chat] so the chat UI and view model stay the same.
  */
 class LocalFinanceAgent(context: Context) {
@@ -40,7 +40,6 @@ class LocalFinanceAgent(context: Context) {
         }
         val chatModel = LocalModelStore.chatModel(appContext)!!
         val modelPath = LocalModelStore.modelFile(appContext, chatModel).absolutePath
-        val forceNonThinking = chatModel.id == LocalModelStore.QWEN3.id
         if (!LocalLlmEngine.ensureLoaded(modelPath)) {
             return@withContext "AI error: Couldn't load the local model file."
         }
@@ -58,12 +57,11 @@ class LocalFinanceAgent(context: Context) {
         for (step in 0 until maxSteps) {
             if (shouldStop()) return@withContext ""
             onStepStart(step)
-            val prompt = LocalLlmEngine.renderPrompt(
-                messages,
-                addAssistant = true,
-                forceNonThinking = forceNonThinking,
+            val output = LocalLlmEngine.generateChat(
+                messages = messages,
+                modelPath = modelPath,
+                maxTokens = 512,
             )
-            val output = LocalLlmEngine.generate(prompt, modelPath = modelPath, maxTokens = 512)
             if (shouldStop()) return@withContext ""
 
             val call = parseToolCall(output)

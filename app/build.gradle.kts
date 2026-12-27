@@ -3,6 +3,7 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.developers.ksp)
@@ -69,6 +70,12 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -103,8 +110,8 @@ dependencies {
     implementation("com.mikepenz:multiplatform-markdown-renderer-m3-android:0.28.0")
     implementation("com.mikepenz:multiplatform-markdown-renderer-coil3-android:0.28.0")
 
-    // On-device GGUF inference via llama.cpp
-    implementation("com.llamatik:library:1.10.1")
+    // On-device inference via Google LiteRT-LM (Qwen3.5-0.8B .litertlm)
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

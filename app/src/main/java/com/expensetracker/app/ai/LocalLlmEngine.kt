@@ -1,8 +1,16 @@
 package com.expensetracker.app.ai
 
 import android.util.Log
-import com.llamatik.library.platform.GenStream
-import com.llamatik.library.platform.LlamaBridge
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.ResponseFormat
+import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,22 +21,24 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Owns the native llama.cpp context. The model is loaded lazily the first time
- * a local request is made and released again when it has been idle.
+ * Owns the LiteRT-LM engine and conversation lifecycle.
  *
- * Every native call (load, template rendering, generation, shutdown) is
- * serialized through a single mutex: llama.cpp's context and OpenMP worker
- * pool are not safe to use concurrently, and shutting down while a generation
- * is inside ggml causes native crashes. Requests queue instead of overlapping,
- * and unload waits for the running generation to finish.
+ * The model is loaded lazily on first use, runs on the phone GPU when available
+ * (CPU fallback), and is released again after it has been idle. All native calls
+ * are serialized because LiteRT-LM conversations are stateful and closing an
+ * engine requires its conversations to be closed first.
  */
 object LocalLlmEngine {
 
     private const val TAG = "LocalLlm"
+
     private val mutex = Mutex()
 
     @Volatile
     private var loadedPath: String? = null
+
+    @Volatile
+    private var loadedBackend: String = ""
 
     @Volatile
     private var lastUsedAt: Long = 0L
@@ -36,29 +46,16 @@ object LocalLlmEngine {
     @Volatile
     private var generating: Boolean = false
 
+    @Volatile
+    private var cancelRequested: Boolean = false
+
+    private var engine: Engine? = null
+    private var runningConversation: Conversation? = null
+
     private val scope = CoroutineScope(Dispatchers.IO)
     private var idleJob: Job? = null
 
-    // Benchmarked on Snapdragon 8 Elite Gen 5 (2 prime + 6 performance cores):
-    // 2 threads ~18.5s, 4 threads ~13-14s, 6/8 threads ~13-17s for the SMS test.
-    // Four threads is the sweet spot; llama.cpp releases them as soon as generation returns.
     private val threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
-
-    private fun applyParams(maxTokens: Int) {
-        LlamaBridge.updateGenerateParams(
-            temperature = 0.2f,
-            maxTokens = maxTokens,
-            topP = 0.9f,
-            topK = 40,
-            repeatPenalty = 1.1f,
-            contextLength = 4096,
-            numThreads = threads,
-            useMmap = true,
-            flashAttention = true,
-            batchSize = 256,
-            gpuLayers = 0,
-        )
-    }
 
     val isLoaded: Boolean
         get() = loadedPath != null
@@ -69,26 +66,38 @@ object LocalLlmEngine {
 
     /** Must be called while holding [mutex]. */
     private fun loadLocked(path: String): Boolean {
-        if (loadedPath == path) {
+        if (loadedPath == path && engine?.isInitialized() == true) {
             lastUsedAt = System.currentTimeMillis()
             return true
         }
-        if (loadedPath != null) {
-            runCatching { LlamaBridge.shutdown() }
-            loadedPath = null
+        unloadLocked()
+        val backends = listOf(Backend.GPU(), Backend.CPU(threadCount = threads))
+        for (backend in backends) {
+            var candidate: Engine? = null
+            try {
+                candidate = Engine(
+                    EngineConfig(
+                        modelPath = path,
+                        backend = backend,
+                        maxNumTokens = 4096,
+                    )
+                )
+                candidate.initialize()
+                engine = candidate
+                loadedPath = path
+                loadedBackend = backend.name
+                lastUsedAt = System.currentTimeMillis()
+                Log.d(TAG, "model loaded path=$path backend=${backend.name} threads=$threads")
+                return true
+            } catch (t: Throwable) {
+                Log.d(TAG, "LiteRT-LM init failed backend=${backend.name}: ${t.message}")
+                runCatching { candidate?.close() }
+            }
         }
-        return try {
-            applyParams(maxTokens = 1024)
-            val loaded = LlamaBridge.initGenerateModel(path)
-            loadedPath = if (loaded) path else null
-            lastUsedAt = System.currentTimeMillis()
-            Log.d(TAG, "model loaded=$loaded path=$path threads=$threads")
-            loaded
-        } catch (e: Exception) {
-            Log.e(TAG, "load failed", e)
-            loadedPath = null
-            false
-        }
+        loadedPath = null
+        engine = null
+        Log.e(TAG, "model load failed path=$path")
+        return false
     }
 
     suspend fun unload() = withContext(Dispatchers.IO) {
@@ -97,9 +106,14 @@ object LocalLlmEngine {
 
     /** Must be called while holding [mutex]. */
     private fun unloadLocked() {
-        if (loadedPath != null) {
-            runCatching { LlamaBridge.shutdown() }
+        val current = engine
+        if (current != null) {
+            runCatching { runningConversation?.close() }
+            runningConversation = null
+            runCatching { current.close() }
+            engine = null
             loadedPath = null
+            loadedBackend = ""
             Log.d(TAG, "model unloaded")
         }
     }
@@ -108,7 +122,7 @@ object LocalLlmEngine {
         scope.launch { unload() }
     }
 
-    /** Releases the context after [idleMillis] with no generation, unless used again. */
+    /** Releases the engine after [idleMillis] with no generation, unless used again. */
     fun scheduleIdleUnload(idleMillis: Long = 120_000L) {
         idleJob?.cancel()
         idleJob = scope.launch {
@@ -129,54 +143,23 @@ object LocalLlmEngine {
     }
 
     fun cancel() {
-        // Native cancel is only meaningful while a generation is in flight.
+        cancelRequested = true
         if (generating) {
-            runCatching { LlamaBridge.nativeCancelGenerate() }
+            runCatching { runningConversation?.close() }
         }
     }
 
     /**
-     * Renders the conversation with the GGUF's own chat template so Qwen's
-     * special tokens line up. Falls back to ChatML if the file has no template.
+     * Runs one chat turn through LiteRT-LM's built-in chat template.
+     * [responseFormat] is an optional JSON Schema for constrained decoding.
+     * History messages are supplied as (role, content) pairs using
+     * "system", "user" and "assistant".
      */
-    suspend fun renderPrompt(
+    suspend fun generateChat(
         messages: List<Pair<String, String>>,
-        addAssistant: Boolean = true,
-        forceNonThinking: Boolean = false,
-    ): String {
-        return mutex.withLock {
-            val rendered = runCatching {
-                LlamaBridge.applyChatTemplate(messages, addAssistant && !forceNonThinking)
-            }.getOrNull()
-            if (!rendered.isNullOrBlank()) {
-                if (forceNonThinking) {
-                    // Qwen3's template marks the non-thinking path by prefilling
-                    // empty think tags (enable_thinking=false).
-                    return@withLock rendered + "<|im_start|>assistant\n\u003cthink\u003e\n\n\u003c/think\u003e\n\n"
-                }
-                return@withLock rendered
-            }
-            buildString {
-                messages.forEach { (role, content) ->
-                    append("<|im_start|>").append(role).append('\n')
-                    append(content.trim()).append("<|im_end|>\n")
-                }
-                if (addAssistant && !forceNonThinking) append("<|im_start|>assistant\n")
-                if (forceNonThinking) append("<|im_start|>assistant\n\u003cthink\u003e\n\n\u003c/think\u003e\n\n")
-            }
-        }
-    }
-
-    /**
-     * Blocking generation that streams deltas to [onDelta] and returns the full
-     * text. When [modelPath] is supplied the model is (re)opened if needed, all
-     * inside the same lock so a concurrent idle unload cannot pull the context
-     * away mid-generation.
-     */
-    suspend fun generate(
-        prompt: String,
         modelPath: String? = null,
         maxTokens: Int = 512,
+        responseFormat: String? = null,
         onDelta: (String) -> Unit = {},
     ): String = withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -185,43 +168,57 @@ object LocalLlmEngine {
                     throw IllegalStateException("Model is not loaded")
                 }
             }
-            if (loadedPath == null) {
-                throw IllegalStateException("Model is not loaded")
-            }
-            applyParams(maxTokens = maxTokens)
+            val active = engine ?: throw IllegalStateException("Model is not loaded")
+            val system = messages.firstOrNull { it.first == "system" }?.second?.trim()?.takeIf { it.isNotEmpty() }
+            val turns = messages.filter { it.first != "system" && it.second.isNotBlank() }
+            require(turns.isNotEmpty()) { "No message to send" }
+            val last = turns.last()
+            val history = turns.dropLast(1)
+
+            cancelRequested = false
             generating = true
             lastUsedAt = System.currentTimeMillis()
             val startedAt = System.currentTimeMillis()
-            val builder = StringBuilder()
-            var error: String? = null
+
+            val conversationConfig = ConversationConfig(
+                systemInstruction = system?.let { Contents.of(it) },
+                initialMessages = history.map { (role, content) ->
+                    if (role == "assistant") Message.model(content) else Message.user(content)
+                },
+                samplerConfig = SamplerConfig(
+                    topK = 50,
+                    topP = 0.9,
+                    temperature = 0.1,
+                    seed = 0,
+                ),
+                thinkingConfig = ThinkingConfig(enableThinking = false),
+                enableResponseFormat = responseFormat != null,
+                maxOutputToken = maxTokens,
+            )
+
+            var conversation: Conversation? = null
             try {
-                val callback = object : GenStream {
-                    override fun onDelta(text: String) {
-                        builder.append(text)
-                        onDelta(text)
-                    }
-
-                    override fun onComplete() = Unit
-
-                    override fun onError(message: String) {
-                        error = message
-                    }
-                }
-                LlamaBridge.generateStream(prompt, callback)
-            } catch (e: Exception) {
-                error = e.message ?: "Generation failed"
+                conversation = active.createConversation(conversationConfig)
+                runningConversation = conversation
+                val response = conversation.sendMessage(
+                    text = last.second,
+                    maxOutputToken = maxTokens,
+                    thinkingConfig = ThinkingConfig(enableThinking = false),
+                    responseFormat = responseFormat?.let { ResponseFormat.json(it) },
+                )
+                val output = response.toString()
+                if (output.isNotEmpty()) onDelta(output)
+                Log.d(
+                    TAG,
+                    "generate done in ${System.currentTimeMillis() - startedAt}ms chars=${output.length} maxTokens=$maxTokens backend=$loadedBackend",
+                )
+                output
             } finally {
+                runningConversation = null
+                runCatching { conversation?.close() }
                 generating = false
                 lastUsedAt = System.currentTimeMillis()
             }
-            Log.d(
-                TAG,
-                "generate done in ${System.currentTimeMillis() - startedAt}ms chars=${builder.length} maxTokens=$maxTokens",
-            )
-            if (error != null && builder.isEmpty()) {
-                throw IllegalStateException(error)
-            }
-            builder.toString()
         }
     }
 }

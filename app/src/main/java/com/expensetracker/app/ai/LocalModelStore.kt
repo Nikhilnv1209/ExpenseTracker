@@ -29,43 +29,34 @@ data class LocalModel(
  * Stores on-device GGUF models in app-private storage. Nothing is downloaded
  * until the user explicitly asks for it, and files live outside the APK.
  *
- * Two models can coexist:
- *  - Qwen3 0.6B: fast non-thinking parser for bank SMS.
- *  - Qwen3.5 0.8B: general/chat model (also a fallback parser).
+ * Qwen3.5-0.8B in LiteRT-LM format (mixed 4/8-bit, 464 MiB) for SMS extraction.
  */
 object LocalModelStore {
 
-    val QWEN3 = LocalModel(
-        id = "qwen3-0.6b-q4_k_m",
-        displayName = "Qwen3 0.6B",
-        quant = "Q4_K_M",
-        fileName = "qwen3-0.6b-q4_k_m.gguf",
-        downloadUrl = "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf",
-        expectedBytes = 396_705_472L,
-        role = "Fast SMS parser · non-thinking",
-    )
-
     val QWEN35 = LocalModel(
-        id = "qwen3.5-0.8b-q4_k_m",
+        id = "qwen3.5-0.8b-litertlm-mixed48",
         displayName = "Qwen3.5 0.8B",
-        quant = "Q4_K_M",
-        fileName = "qwen3.5-0.8b-q4_k_m.gguf",
-        downloadUrl = "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf",
-        expectedBytes = 532_517_120L,
-        role = "Chat · general",
+        quant = "Mixed 4/8-bit",
+        fileName = "Qwen3.5-0.8B_mixed48_h1024.litertlm",
+        downloadUrl = "https://huggingface.co/litert-community/Qwen3.5-0.8B/resolve/main/Qwen3.5-0.8B_mixed48_h1024.litertlm",
+        expectedBytes = 486_539_264L,
+        role = "SMS parser · LiteRT-LM",
     )
 
-    /** Order shown in the UI: parser first, then chat model. */
-    val models: List<LocalModel> = listOf(QWEN3, QWEN35)
+    /** Order shown in the UI. */
+    val models: List<LocalModel> = listOf(QWEN35)
+
+    /** ChatML BOS token used by LFM2's GGUF chat template. */
+    const val CHAT_BOS = "<|startoftext|>"
 
     // Compatibility aliases for the original single-model code paths.
-    const val MODEL_ID = "qwen3.5-0.8b-q4_k_m"
+    const val MODEL_ID = "qwen3.5-0.8b-litertlm-mixed48"
     const val DISPLAY_NAME = "Qwen3.5 0.8B"
-    const val QUANT = "Q4_K_M"
-    const val FILE_NAME = "qwen3.5-0.8b-q4_k_m.gguf"
+    const val QUANT = "Mixed 4/8-bit"
+    const val FILE_NAME = "Qwen3.5-0.8B_mixed48_h1024.litertlm"
     const val DOWNLOAD_URL =
-        "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf"
-    const val EXPECTED_BYTES = 532_517_120L
+        "https://huggingface.co/litert-community/Qwen3.5-0.8B/resolve/main/Qwen3.5-0.8B_mixed48_h1024.litertlm"
+    const val EXPECTED_BYTES = 486_539_264L
 
     data class DownloadState(
         val downloading: Boolean = false,
@@ -94,6 +85,40 @@ object LocalModelStore {
     fun modelFile(context: Context, model: LocalModel): File =
         File(File(context.filesDir, "models").apply { mkdirs() }, model.fileName)
 
+    data class StoredModel(
+        val fileName: String,
+        val displayName: String,
+        val sizeBytes: Long,
+    )
+
+    /** Lists every downloaded model file on disk, including files no longer in the catalog. */
+    fun storedModels(context: Context): List<StoredModel> {
+        val dir = File(context.filesDir, "models")
+        if (!dir.exists()) return emptyList()
+        val catalog = models.associateBy { it.fileName }
+        return dir.listFiles()
+            ?.filter { it.isFile && (it.name.endsWith(".gguf") || it.name.endsWith(".litertlm")) }
+            ?.sortedBy { it.name.lowercase() }
+            ?.map { file ->
+                val known = catalog[file.name]
+                StoredModel(
+                    fileName = file.name,
+                    displayName = known?.let { "${it.displayName} · ${it.quant}" } ?: file.name.removeSuffix(".gguf"),
+                    sizeBytes = file.length(),
+                )
+            }
+            ?: emptyList()
+    }
+
+    fun deleteStored(context: Context, fileName: String): Boolean {
+        val known = models.find { it.fileName == fileName }
+        if (known != null) {
+            delete(context, known)
+            return true
+        }
+        return File(File(context.filesDir, "models"), fileName).delete()
+    }
+
     private fun partFile(context: Context, model: LocalModel): File =
         File(File(context.filesDir, "models").apply { mkdirs() }, "${model.fileName}.part")
 
@@ -105,21 +130,33 @@ object LocalModelStore {
     fun anyDownloaded(context: Context): Boolean =
         models.any { isDownloaded(context, it) }
 
-    /** Fast SMS parser: prefer Qwen3 0.6B, fall back to Qwen3.5 0.8B. */
-    fun parserModel(context: Context): LocalModel? =
-        when {
-            isDownloaded(context, QWEN3) -> QWEN3
-            isDownloaded(context, QWEN35) -> QWEN35
-            else -> null
+    /** Deletes GGUF files left behind after a model entry is replaced/removed. */
+    fun cleanupOrphaned(context: Context): List<String> {
+        val dir = File(context.filesDir, "models")
+        if (!dir.exists()) return emptyList()
+        val keep = models.flatMap { listOf(it.fileName, "${it.fileName}.part") }.toSet()
+        val removed = mutableListOf<String>()
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile &&
+                (file.name.endsWith(".gguf") || file.name.endsWith(".litertlm") || file.name.endsWith(".part")) &&
+                file.name !in keep
+            ) {
+                val mb = file.length() / (1024 * 1024)
+                if (file.delete()) removed += "${file.name} (${mb} MB)"
+            }
         }
+        if (removed.isNotEmpty()) {
+            android.util.Log.d("LocalModelStore", "Removed old models: ${removed.joinToString()}")
+        }
+        return removed
+    }
 
-    /** Chat: prefer Qwen3.5 0.8B, fall back to Qwen3 0.6B. */
+    /** SMS parser and chat both use the single local model when downloaded. */
+    fun parserModel(context: Context): LocalModel? =
+        if (isDownloaded(context, QWEN35)) QWEN35 else null
+
     fun chatModel(context: Context): LocalModel? =
-        when {
-            isDownloaded(context, QWEN35) -> QWEN35
-            isDownloaded(context, QWEN3) -> QWEN3
-            else -> null
-        }
+        if (isDownloaded(context, QWEN35)) QWEN35 else null
 
     fun delete(context: Context, model: LocalModel) {
         jobs.remove(model.id)?.cancel()
