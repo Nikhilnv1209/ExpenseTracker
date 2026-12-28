@@ -44,6 +44,8 @@ import com.expensetracker.app.ui.feature.transactionlist.TransactionListScreen
 import com.expensetracker.app.ui.theme.ExpenseTrackerTheme
 import com.expensetracker.app.notification.TransactionNotificationHelper
 import dagger.hilt.android.AndroidEntryPoint
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 
 private const val ANIM_DURATION = 350
 
@@ -75,9 +77,11 @@ class MainActivity : ComponentActivity() {
                     var settingsSheetOpen by remember { mutableStateOf(false) }
                     var agentSheetOpen by remember { mutableStateOf(false) }
                     var aiSettingsVersion by remember { mutableStateOf(0) }
+                    var addTransactionRequest by remember { mutableStateOf(0) }
                     val pendingId = pendingTransactionId.value
                     val backStackEntry by navController.currentBackStackEntryAsState()
                     val currentRoute = backStackEntry?.destination?.route
+                    val hazeState = remember { HazeState() }
                     Box(modifier = Modifier.fillMaxSize()) {
                     LaunchedEffect(pendingId, currentRoute) {
                         if (pendingId != null && currentRoute != null && currentRoute != "home") {
@@ -90,6 +94,7 @@ class MainActivity : ComponentActivity() {
                     NavHost(
                         navController = navController,
                         startDestination = "home",
+                        modifier = Modifier.fillMaxSize().hazeSource(hazeState),
                         enterTransition = {
                             slideIntoContainer(
                                 AnimatedContentTransitionScope.SlideDirection.Start,
@@ -122,6 +127,8 @@ class MainActivity : ComponentActivity() {
                                 selectedCurrency = selectedCurrency,
                                 pendingTransactionId = pendingId,
                                 onTransactionHandled = { pendingTransactionId.value = null },
+                                addTransactionRequest = addTransactionRequest,
+                                onAddTransactionHandled = { addTransactionRequest = 0 },
                                 onOpenTransaction = { id ->
                                     navController.navigate("transaction_detail/$id")
                                 },
@@ -222,9 +229,19 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             },
+                            onAddClick = {
+                                addTransactionRequest++
+                                if (currentRoute != "home") {
+                                    navController.navigate("home") {
+                                        popUpTo("home") { inclusive = false }
+                                        launchSingleTop = true
+                                    }
+                                }
+                            },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .zIndex(2f),
+                            hazeState = hazeState,
                         )
                     }
                 }

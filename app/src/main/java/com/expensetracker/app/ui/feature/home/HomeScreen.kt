@@ -82,6 +82,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -159,6 +160,8 @@ fun HomeScreen(
     selectedCurrency: Currency = currencies[1],
     pendingTransactionId: Long? = null,
     onTransactionHandled: () -> Unit = {},
+    addTransactionRequest: Int = 0,
+    onAddTransactionHandled: () -> Unit = {},
     onOpenTransaction: (Long) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -190,6 +193,15 @@ fun HomeScreen(
         onTransactionHandled()
     }
 
+    LaunchedEffect(addTransactionRequest) {
+        if (addTransactionRequest > 0) {
+            addTransactionIsIncome = false
+            addTransactionContent = true
+            showAddTransaction = true
+            onAddTransactionHandled()
+        }
+    }
+
     val isSheetOpen = showAddTransaction
     BackHandler(enabled = isSheetOpen) {
         showAddTransaction = false
@@ -217,7 +229,7 @@ fun HomeScreen(
                             start = 20.dp,
                             end = 20.dp,
                             top = 8.dp,
-                            bottom = 128.dp,
+                            bottom = 140.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -281,28 +293,7 @@ fun HomeScreen(
                 }
 
                 if (!isSheetOpen) {
-                    ExpandableFab(
-                        actions = listOf(
-                            FabAction(
-                                label = "Income",
-                                icon = Icons.Rounded.ArrowUpward,
-                                color = AppTheme.colors.income,
-                            ) {
-                                addTransactionIsIncome = true
-                                addTransactionContent = true
-                                showAddTransaction = true
-                            },
-                            FabAction(
-                                label = "Expense",
-                                icon = Icons.Rounded.ArrowDownward,
-                                color = AppTheme.colors.expense,
-                            ) {
-                                addTransactionIsIncome = false
-                                addTransactionContent = true
-                                showAddTransaction = true
-                            },
-                        ),
-                    )
+                    // Add is handled by the floating button in the bottom bar.
                 }
             }
         },
@@ -1250,7 +1241,7 @@ private fun TransactionCard(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = categoryIcon(transaction.category),
+            painter = categoryIcon(transaction.category),
             contentDescription = null,
             tint = catColor,
             modifier = Modifier.size(22.dp),
@@ -1361,16 +1352,19 @@ internal fun categoryColor(category: Category): Color = when (category) {
     Category.OTHER -> CategorySand
 }
 
-internal fun categoryIcon(category: Category): ImageVector = when (category) {
-    Category.SALARY -> Icons.Rounded.AccountBalanceWallet
-    Category.FOOD -> Icons.Rounded.LocalDining
-    Category.ENTERTAINMENT -> Icons.Rounded.Theaters
-    Category.TRANSPORT -> Icons.Rounded.DirectionsCar
-    Category.SHOPPING -> Icons.Rounded.ShoppingBag
-    Category.HEALTH -> Icons.Rounded.MedicalServices
-    Category.BILLS -> Icons.Rounded.Receipt
-    Category.GROCERY -> Icons.Rounded.Storefront
-    Category.CASH -> Icons.Rounded.Payments
-    Category.TRANSFER -> Icons.Rounded.SwapHoriz
-    Category.OTHER -> Icons.Rounded.MoreHoriz
-}
+@Composable
+internal fun categoryIcon(category: Category): Painter = painterResource(
+    when (category) {
+        Category.SALARY -> R.drawable.cat_salary
+        Category.FOOD -> R.drawable.cat_food
+        Category.ENTERTAINMENT -> R.drawable.cat_entertainment
+        Category.TRANSPORT -> R.drawable.cat_transport
+        Category.SHOPPING -> R.drawable.cat_shopping
+        Category.HEALTH -> R.drawable.cat_health
+        Category.BILLS -> R.drawable.cat_bills
+        Category.GROCERY -> R.drawable.cat_grocery
+        Category.CASH -> R.drawable.cat_cash
+        Category.TRANSFER -> R.drawable.cat_transfer
+        Category.OTHER -> R.drawable.cat_other
+    }
+)

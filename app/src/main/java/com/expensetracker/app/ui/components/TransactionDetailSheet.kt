@@ -127,7 +127,7 @@ fun TransactionDetailSheet(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = categoryIcon(transaction.category),
+                    painter = categoryIcon(transaction.category),
                     contentDescription = transaction.category.displayName,
                     tint = catColor,
                     modifier = Modifier.size(26.dp),
@@ -442,7 +442,7 @@ fun TransactionDetailSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = categoryIcon(transaction.category),
+                        painter = categoryIcon(transaction.category),
                         contentDescription = null,
                         tint = catColor,
                         modifier = Modifier.size(18.dp),
@@ -1626,7 +1626,7 @@ internal fun CategoryPanel(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = categoryIcon(cat),
+                                painter = categoryIcon(cat),
                                 contentDescription = cat.displayName,
                                 tint = if (isSelected) Color.White else catColor,
                                 modifier = Modifier.size(22.dp),

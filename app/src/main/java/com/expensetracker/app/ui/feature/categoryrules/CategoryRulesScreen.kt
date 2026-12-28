@@ -151,7 +151,7 @@ private fun CategoryRuleItem(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = categoryIcon(category),
+                    painter = categoryIcon(category),
                     contentDescription = category.displayName,
                     tint = catColor,
                     modifier = Modifier.size(20.dp),
@@ -178,7 +178,7 @@ private fun CategoryRuleItem(
 
             IconButton(onClick = onEdit) {
                 Icon(
-                    imageVector = com.expensetracker.app.ui.feature.home.categoryIcon(category),
+                    painter = com.expensetracker.app.ui.feature.home.categoryIcon(category),
                     contentDescription = "Change category",
                     tint = catColor,
                     modifier = Modifier.size(20.dp),
@@ -244,7 +244,7 @@ private fun CategoryRuleEditorDialog(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = categoryIcon(cat),
+                                painter = categoryIcon(cat),
                                 contentDescription = cat.displayName,
                                 tint = if (isSelected) Color.White else catColor,
                                 modifier = Modifier.size(15.dp),

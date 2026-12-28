@@ -401,7 +401,7 @@ fun AddTransactionSheet(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = categoryIcon(cat),
+                                        painter = categoryIcon(cat),
                                         contentDescription = cat.displayName,
                                         tint = categoryColor(cat),
                                         modifier = Modifier.size(18.dp),
@@ -496,7 +496,7 @@ private fun CategoryChip(category: Category, onClick: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = categoryIcon(category),
+                painter = categoryIcon(category),
                 contentDescription = null,
                 tint = catColor,
                 modifier = Modifier.size(18.dp),

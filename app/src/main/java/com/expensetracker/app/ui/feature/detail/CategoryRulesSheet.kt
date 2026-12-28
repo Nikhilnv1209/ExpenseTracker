@@ -272,7 +272,7 @@ fun CategoryRulesSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                imageVector = categoryIcon(category),
+                                painter = categoryIcon(category),
                                 contentDescription = null,
                                 tint = catColor,
                                 modifier = Modifier.size(17.dp),

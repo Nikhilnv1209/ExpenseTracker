@@ -224,7 +224,7 @@ fun TransactionListScreen(
                     start = 20.dp,
                     end = 20.dp,
                     top = 2.dp,
-                    bottom = 110.dp,
+                    bottom = 128.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -457,7 +457,7 @@ private fun ActivityRow(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (uncategorized) Icons.Rounded.HelpOutline else categoryIcon(transaction.category),
+                painter = categoryIcon(transaction.category),
                 contentDescription = null,
                 tint = catColor,
                 modifier = Modifier.size(20.dp),

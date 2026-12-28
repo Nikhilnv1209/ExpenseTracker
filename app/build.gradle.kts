@@ -113,6 +113,9 @@ dependencies {
     // On-device inference via Google LiteRT-LM (Qwen3.5-0.8B .litertlm)
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
 
+    // Backdrop blur for iOS-style glass surfaces
+    implementation("dev.chrisbanes.haze:haze:1.5.3")
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
