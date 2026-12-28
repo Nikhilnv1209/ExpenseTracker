@@ -1,6 +1,7 @@
 package com.expensetracker.app.ui.feature.transactionlist
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -21,6 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -29,14 +33,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -58,6 +67,7 @@ import com.expensetracker.app.domain.model.Category
 import com.expensetracker.app.domain.model.Transaction
 import com.expensetracker.app.ui.components.Dot
 import com.expensetracker.app.ui.components.GlassSurface
+import com.expensetracker.app.ui.components.SegmentedTextTabs
 import com.expensetracker.app.ui.components.TransactionRow
 import com.expensetracker.app.ui.components.WarmBackdrop
 import com.expensetracker.app.ui.feature.home.Currency
@@ -75,20 +85,11 @@ import java.time.format.DateTimeFormatter
 private val dayMonth = DateTimeFormatter.ofPattern("d MMM")
 private val monthTitle = DateTimeFormatter.ofPattern("MMMM yyyy")
 
-/** One quick filter pill on the Activity screen. */
-private sealed interface ActivityPill {
-    data object All : ActivityPill
-    data object Expenses : ActivityPill
-    data object Income : ActivityPill
-    data class Bank(val name: String) : ActivityPill
-    data object Uncategorized : ActivityPill
-}
-
 /**
- * Activity ledger, matching the design: search pill, quick filter chips,
- * sticky month summary and soft gradient transaction rows.
+ * Activity ledger: clean header, optional search, active filter chips,
+ * month summary and shared transaction cards.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionListScreen(
     onOpenTransaction: (Long) -> Unit = {},
@@ -98,22 +99,29 @@ fun TransactionListScreen(
     val c = AppTheme.colors
     val uiState by viewModel.uiState.collectAsState()
     var query by remember { mutableStateOf("") }
-    var pill by remember { mutableStateOf<ActivityPill>(ActivityPill.All) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var showFilters by remember { mutableStateOf(false) }
+    var selectedType by remember { mutableStateOf<String?>(null) }
+    var selectedBank by remember { mutableStateOf<String?>(null) }
+    var uncategorizedOnly by remember { mutableStateOf(false) }
+    val hasFilters = selectedType != null || selectedBank != null || uncategorizedOnly
+
+    fun resetFilters() {
+        selectedType = null
+        selectedBank = null
+        uncategorizedOnly = false
+    }
 
     LaunchedEffect(Unit) { viewModel.loadBankSuggestions() }
 
-    LaunchedEffect(query, pill) {
+    LaunchedEffect(query, selectedType, selectedBank, uncategorizedOnly) {
         delay(160)
         viewModel.setFilter(
             TransactionFilter(
                 search = query.trim(),
-                type = when (pill) {
-                    ActivityPill.Expenses -> "EXPENSE"
-                    ActivityPill.Income -> "INCOME"
-                    else -> null
-                },
-                bank = (pill as? ActivityPill.Bank)?.name,
-                category = if (pill is ActivityPill.Uncategorized) Category.OTHER.displayName else null,
+                type = selectedType,
+                bank = selectedBank,
+                category = if (uncategorizedOnly) Category.OTHER.displayName else null,
                 period = FilterPeriod.ALL_TIME,
             )
         )
@@ -132,84 +140,116 @@ fun TransactionListScreen(
                     .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Activity",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = c.textPrimary,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = when (val count = uiState.transactions.size) {
-                            0 -> "No transactions yet"
-                            1 -> "1 transaction"
-                            else -> "$count transactions"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.textMuted,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(
-                            androidx.compose.ui.graphics.Brush.linearGradient(
-                                listOf(
-                                    c.gold.copy(alpha = 0.24f),
-                                    c.cardRaised.copy(alpha = 0.85f),
-                                )
+                Text(
+                    text = "Activity",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = c.textPrimary,
+                )
+                Spacer(Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(c.card.copy(alpha = 0.55f))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                searchOpen = !searchOpen
+                                if (!searchOpen) query = ""
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                            contentDescription = if (searchOpen) "Close search" else "Search",
+                            tint = if (searchOpen) c.gold else c.textMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (hasFilters) c.gold.copy(alpha = 0.16f) else c.card.copy(alpha = 0.55f)
                             )
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.Person,
-                        contentDescription = null,
-                        tint = c.gold,
-                        modifier = Modifier.size(18.dp),
-                    )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { showFilters = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Filters",
+                            tint = if (hasFilters) c.gold else c.textMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
-            }
-
-            val pills = buildList {
-                add(ActivityPill.All)
-                add(ActivityPill.Expenses)
-                add(ActivityPill.Income)
-                uiState.bankSuggestions
-                    .distinct()
-                    .take(4)
-                    .forEach { add(ActivityPill.Bank(it)) }
-                add(ActivityPill.Uncategorized)
             }
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .padding(vertical = 6.dp),
+                    .padding(top = 2.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SearchPill(
-                    query = query,
-                    onQueryChange = { query = it },
-                )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 2.dp),
-                ) {
-                    items(pills) { item ->
-                        FilterPill(
-                            label = when (item) {
-                                ActivityPill.All -> "All"
-                                ActivityPill.Expenses -> "Expenses"
-                                ActivityPill.Income -> "Income"
-                                is ActivityPill.Bank -> item.name.substringBefore(' ')
-                                ActivityPill.Uncategorized -> "Uncategorized"
-                            },
-                            selected = pill == item,
-                            onClick = { pill = if (pill == item) ActivityPill.All else item },
-                        )
+                AnimatedVisibility(visible = searchOpen) {
+                    SearchPill(
+                        query = query,
+                        onQueryChange = { query = it },
+                    )
+                }
+                if (hasFilters || query.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (selectedType != null) {
+                            ActiveFilterChip(
+                                label = if (selectedType == "EXPENSE") "Expenses" else "Income",
+                                onRemove = { selectedType = null },
+                            )
+                        }
+                        selectedBank?.let { bank ->
+                            ActiveFilterChip(
+                                label = bank,
+                                onRemove = { selectedBank = null },
+                            )
+                        }
+                        if (uncategorizedOnly) {
+                            ActiveFilterChip(
+                                label = "Uncategorized",
+                                onRemove = { uncategorizedOnly = false },
+                            )
+                        }
+                        if (query.isNotBlank()) {
+                            ActiveFilterChip(
+                                label = "“${query}”",
+                                onRemove = { query = "" },
+                            )
+                        }
+                        if (hasFilters) {
+                            Text(
+                                text = "Clear",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.textMuted,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) { resetFilters() }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -223,7 +263,7 @@ fun TransactionListScreen(
                 contentPadding = PaddingValues(
                     start = 20.dp,
                     end = 20.dp,
-                    top = 2.dp,
+                    top = 0.dp,
                     bottom = 128.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -242,7 +282,14 @@ fun TransactionListScreen(
                 }
 
                 if (!uiState.isLoading && uiState.transactions.isEmpty()) {
-                    item { EmptyState(onReset = { query = ""; pill = ActivityPill.All }) }
+                    item {
+                        EmptyState(
+                            onReset = {
+                                query = ""
+                                resetFilters()
+                            }
+                        )
+                    }
                 }
 
                 grouped.entries.sortedByDescending { it.key }.forEach { (month, transactions) ->
@@ -265,6 +312,260 @@ fun TransactionListScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showFilters) {
+        ModalBottomSheet(
+            onDismissRequest = { showFilters = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = c.card,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 4.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(c.textFaint.copy(alpha = 0.35f)),
+                )
+            },
+        ) {
+            FilterSheetContent(
+                selectedType = selectedType,
+                onTypeChange = { selectedType = it },
+                banks = uiState.bankSuggestions.distinct(),
+                selectedBank = selectedBank,
+                onBankChange = { selectedBank = it },
+                uncategorizedOnly = uncategorizedOnly,
+                onUncategorizedChange = { uncategorizedOnly = it },
+                onReset = { resetFilters() },
+                onApply = { showFilters = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActiveFilterChip(label: String, onRemove: () -> Unit) {
+    val c = AppTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(c.gold.copy(alpha = 0.14f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onRemove,
+            )
+            .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = c.gold,
+            maxLines = 1,
+        )
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            imageVector = Icons.Rounded.Close,
+            contentDescription = null,
+            tint = c.gold.copy(alpha = 0.75f),
+            modifier = Modifier.size(12.dp),
+        )
+    }
+}
+
+@Composable
+private fun FilterSheetContent(
+    selectedType: String?,
+    onTypeChange: (String?) -> Unit,
+    banks: List<String>,
+    selectedBank: String?,
+    onBankChange: (String?) -> Unit,
+    uncategorizedOnly: Boolean,
+    onUncategorizedChange: (Boolean) -> Unit,
+    onReset: () -> Unit,
+    onApply: () -> Unit,
+) {
+    val c = AppTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Filters",
+                style = MaterialTheme.typography.headlineMedium,
+                color = c.textPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "Reset",
+                style = MaterialTheme.typography.labelMedium,
+                color = c.gold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onReset,
+                    )
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Text(
+            text = "Transaction type",
+            style = MaterialTheme.typography.labelLarge,
+            color = c.textSecondary,
+        )
+        Spacer(Modifier.height(10.dp))
+        SegmentedTextTabs(
+            labels = listOf("All", "Expenses", "Income"),
+            selectedIndex = when (selectedType) {
+                "EXPENSE" -> 1
+                "INCOME" -> 2
+                else -> 0
+            },
+            onSelect = { index ->
+                onTypeChange(
+                    when (index) {
+                        1 -> "EXPENSE"
+                        2 -> "INCOME"
+                        else -> null
+                    }
+                )
+            },
+        )
+
+        if (banks.isNotEmpty()) {
+            Spacer(Modifier.height(22.dp))
+            Text(
+                text = "Bank / account",
+                style = MaterialTheme.typography.labelLarge,
+                color = c.textSecondary,
+            )
+            Spacer(Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(c.canvas.copy(alpha = 0.45f)),
+            ) {
+                banks.forEach { bank ->
+                    val selected = selectedBank == bank
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onBankChange(if (selected) null else bank) }
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = bank,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (selected) c.textPrimary else c.textMuted,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) c.gold else c.cardRaised.copy(alpha = 0.7f)
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = Color(0xFF211A10),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(c.canvas.copy(alpha = 0.45f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onUncategorizedChange(!uncategorizedOnly) }
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Uncategorized only",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.textPrimary,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Show transactions still marked as Other",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.textMuted,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(width = 40.dp, height = 24.dp)
+                    .clip(CircleShape)
+                    .background(if (uncategorizedOnly) c.gold else c.cardRaised.copy(alpha = 0.8f))
+                    .padding(3.dp),
+                contentAlignment = if (uncategorizedOnly) Alignment.CenterEnd else Alignment.CenterStart,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(if (uncategorizedOnly) Color(0xFF211A10) else c.textFaint),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Text(
+                text = "Apply",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = Color(0xFF211A10),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(c.gold)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onApply,
+                    )
+                    .padding(horizontal = 22.dp, vertical = 10.dp),
+            )
         }
     }
 }
@@ -371,40 +672,29 @@ private fun FilterPill(
 @Composable
 private fun MonthHeader(month: String, count: Int, total: Double, currency: Currency) {
     val c = AppTheme.colors
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 2.dp),
+            .padding(top = 10.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(c.card.copy(alpha = 0.85f))
-                .padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Dot(color = c.gold, size = 6.dp, glow = false)
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = month,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = c.textPrimary,
-                )
-                Spacer(Modifier.height(1.dp))
-                Text(
-                    text = if (count == 1) "1 transaction" else "$count transactions",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.textFaint,
-                )
-            }
-            Text(
-                text = "${if (total < 0) "−" else "+"}${formatAmount(kotlin.math.abs(total), currency)}",
-                style = AppType.amount(15, FontWeight.SemiBold),
-                color = if (total >= 0) c.income else c.expense,
-            )
-        }
+        Text(
+            text = month,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = c.textMuted,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = if (count == 1) "1 item" else "$count items",
+            style = MaterialTheme.typography.labelSmall,
+            color = c.textFaint,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = "${if (total < 0) "−" else "+"}${formatAmount(kotlin.math.abs(total), currency)}",
+            style = AppType.amount(13, FontWeight.Medium),
+            color = if (total >= 0) c.income else c.expense,
+        )
     }
 }
 
