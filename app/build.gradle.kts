@@ -113,8 +113,9 @@ dependencies {
     // On-device inference via Google LiteRT-LM (Qwen3.5-0.8B .litertlm)
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
 
-    // Backdrop blur for iOS-style glass surfaces
-    implementation("dev.chrisbanes.haze:haze:1.5.3")
+    // Refraction-driven liquid glass for the floating tab bar (Haze 2)
+    implementation("dev.chrisbanes.haze:haze:2.3.0")
+    implementation("dev.chrisbanes.haze:haze-glass:2.3.0")
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

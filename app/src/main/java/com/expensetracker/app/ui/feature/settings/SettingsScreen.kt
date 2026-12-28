@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -79,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.expensetracker.app.ExpenseTrackerApplication
+import com.expensetracker.app.R
 import com.expensetracker.app.ui.components.WarmBackdrop
 import com.expensetracker.app.ui.components.rememberSheetProgress
 import com.expensetracker.app.ui.feature.home.Currency
@@ -201,42 +203,43 @@ fun SettingsScreen(
                 modifier = Modifier
                     .statusBarsPadding()
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .height(74.dp)
                     .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "Settings",
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                    style = MaterialTheme.typography.headlineLarge,
                     color = c.textPrimary,
                     modifier = Modifier.weight(1f),
                 )
-                LocalVaultPill()
-                Spacer(Modifier.width(10.dp))
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(36.dp)
                         .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(Color(0xFF241F1C), Color(0xFF342D26))))
-                        .then(
-                            Modifier.padding(0.dp)
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                            .background(Color.Transparent),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = c.gold,
-                            modifier = Modifier.size(18.dp),
+                        .background(c.card.copy(alpha = 0.62f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { sheet = SettingsSheet.PRIVACY },
                         )
-                    }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.set_privacy),
+                        contentDescription = null,
+                        tint = c.income,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "On-device",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = c.textSecondary,
+                    )
                 }
             }
 
@@ -247,18 +250,18 @@ fun SettingsScreen(
                     .padding(horizontal = 20.dp)
                     .navigationBarsPadding()
                     .padding(bottom = 110.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // Appearance
-                SettingsSection("Appearance") {
+                SettingsSection {
                     SettingsRow(
-                        icon = Icons.Rounded.CurrencyRupee,
+                        iconRes = R.drawable.set_currency,
                         title = "Currency",
                         value = "${selectedCurrency.code} (${selectedCurrency.symbol})",
                         onClick = { sheet = SettingsSheet.CURRENCY },
                     )
                     SettingsRow(
-                        icon = Icons.Rounded.DarkMode,
+                        iconRes = R.drawable.set_theme,
                         title = "Theme",
                         value = "Smoked Olive & Champagne",
                         valueGold = true,
@@ -267,98 +270,76 @@ fun SettingsScreen(
                 }
 
                 // Data
-                SettingsSection("Data") {
+                SettingsSection {
                     SettingsRow(
-                        icon = Icons.Rounded.Sms,
+                        iconRes = R.drawable.set_import,
                         title = "Import from SMS",
                         onClick = { runSmsAction(export = false) },
                     )
                     SettingsRow(
-                        icon = Icons.Rounded.IosShare,
+                        iconRes = R.drawable.set_export,
                         title = "Export Raw Bank SMS",
                         onClick = { runSmsAction(export = true) },
                     )
                     SettingsRow(
-                        icon = Icons.Rounded.VisibilityOff,
+                        iconRes = R.drawable.set_excluded,
                         title = "Excluded Transactions",
                         onClick = onViewExcluded,
                     )
                     SettingsRow(
-                        icon = Icons.Rounded.Backup,
+                        iconRes = R.drawable.set_backup,
                         title = "Backup & Restore",
                         onClick = { sheet = SettingsSheet.BACKUP },
                     )
                 }
 
                 // Automation
-                SettingsSection("Automation") {
+                SettingsSection {
                     SettingsRow(
-                        icon = Icons.Rounded.AccountBalance,
+                        iconRes = R.drawable.set_banks,
                         title = "Banks & Cards",
                         onClick = onManageAccounts,
                     )
                     SettingsRow(
-                        icon = Icons.Rounded.Edit,
+                        iconRes = R.drawable.set_aliases,
                         title = "Manage Aliases",
                         onClick = onManageAliases,
                     )
                     SettingsRow(
-                        icon = Icons.Rounded.Category,
+                        iconRes = R.drawable.set_rules,
                         title = "Category Rules",
                         onClick = onCategoryRules,
                     )
                     SettingsRow(
-                        icon = Icons.Rounded.NotificationsActive,
+                        iconRes = R.drawable.set_reminders,
                         title = "Payment Reminders",
                         onClick = onReminders,
                     )
                     SettingsRow(
-                        icon = Icons.Rounded.Block,
+                        iconRes = R.drawable.set_ignored,
                         title = "Ignored Senders",
                         onClick = onIgnoredSenders,
                     )
                     SettingsRow(
-                        icon = Icons.Rounded.Memory,
+                        iconRes = R.drawable.set_models,
                         title = "Local Models",
                         onClick = onOpenLocalModels,
                     )
                 }
 
                 // About
-                SettingsSection("About") {
+                SettingsSection {
                     SettingsRow(
-                        icon = Icons.Rounded.VerifiedUser,
+                        iconRes = R.drawable.set_privacy,
                         title = "Privacy Policy",
                         onClick = { sheet = SettingsSheet.PRIVACY },
                     )
                     SettingsRow(
-                        icon = Icons.Rounded.Info,
+                        iconRes = R.drawable.set_version,
                         title = "Version",
                         value = versionName,
                         valueMono = true,
                         mutedIcon = true,
-                    )
-                }
-
-                // Footer
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = c.goldSoft.copy(alpha = 0.8f),
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "All data stays on this device",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                        color = c.textMuted,
                     )
                 }
             }
@@ -468,44 +449,21 @@ private fun LocalVaultPill() {
 }
 
 @Composable
-private fun SettingsSection(title: String, content: @Composable () -> Unit) {
+private fun SettingsSection(content: @Composable () -> Unit) {
     val c = AppTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = title.uppercase(),
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.8.sp,
-            ),
-            color = c.textMuted,
-            modifier = Modifier.padding(start = 6.dp),
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(c.card.copy(alpha = 0.9f))
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            c.gold.copy(alpha = 0.05f),
-                            Color.Transparent,
-                            c.secondary.copy(alpha = 0.03f),
-                        ),
-                        start = Offset.Zero,
-                        end = Offset.Infinite,
-                    ),
-                ),
-        ) {
-            content()
-        }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(c.card.copy(alpha = 0.72f)),
+    ) {
+        content()
     }
 }
 
 @Composable
 private fun SettingsRow(
-    icon: ImageVector,
+    iconRes: Int,
     title: String,
     value: String? = null,
     valueGold: Boolean = false,
@@ -516,7 +474,7 @@ private fun SettingsRow(
     val c = AppTheme.colors
     val tint = when {
         mutedIcon -> c.textMuted
-        else -> c.gold
+        else -> c.textSecondary
     }
     Row(
         modifier = Modifier
@@ -530,17 +488,22 @@ private fun SettingsRow(
                     )
                 } else Modifier
             )
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(if (mutedIcon) Color(0xFF201D1A) else c.gold.copy(alpha = 0.10f)),
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (mutedIcon) c.cardRaised.copy(alpha = 0.35f) else c.cardRaised.copy(alpha = 0.55f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(20.dp),
+            )
         }
         Spacer(Modifier.width(13.dp))
         Text(

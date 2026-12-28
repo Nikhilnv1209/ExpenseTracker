@@ -328,45 +328,24 @@ private fun HomeHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(13.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    painter = painterResource(R.mipmap.ic_launcher_foreground),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.requiredSize(64.dp),
-                )
-            }
-            Spacer(Modifier.width(4.dp))
             Text(
                 text = "Cashlane",
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineLarge,
                 color = c.textPrimary,
             )
         }
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(36.dp)
                 .clip(CircleShape)
-                .background(
-                    androidx.compose.ui.graphics.Brush.linearGradient(
-                        listOf(
-                            c.gold.copy(alpha = 0.24f),
-                            c.cardRaised.copy(alpha = 0.85f),
-                        )
-                    )
-                )
+                .background(c.cardRaised.copy(alpha = 0.72f))
                 .clickable(onClick = onProfileClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                Icons.Rounded.Person,
+                painter = painterResource(R.drawable.ic_header_user),
                 contentDescription = "Profile",
-                tint = c.gold,
+                tint = c.textSecondary,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -410,23 +389,14 @@ private fun BalanceCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(c.card.copy(alpha = 0.55f))
-            .background(
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    listOf(
-                        c.gold.copy(alpha = 0.05f),
-                        androidx.compose.ui.graphics.Color.Transparent,
-                        c.secondary.copy(alpha = 0.03f),
-                    ),
-                )
-            )
+            .clip(RoundedCornerShape(20.dp))
+            .background(c.card.copy(alpha = 0.72f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onCycle,
             )
-            .padding(horizontal = 24.dp, vertical = 22.dp),
+            .padding(horizontal = 20.dp, vertical = 20.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -438,8 +408,11 @@ private fun BalanceCard(
                     Dot(color = accent, size = 6.dp)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = label.uppercase(),
-                        style = AppType.eyebrow.copy(letterSpacing = 0.8.sp),
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 12.sp,
+                            letterSpacing = 0.sp,
+                        ),
                         color = c.textMuted,
                     )
                 }
@@ -503,19 +476,19 @@ private fun StatChip(
     val c = AppTheme.colors
     Row(
         modifier = modifier
-            .clip(CircleShape)
-            .background(c.surface.copy(alpha = 0.8f))
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.canvas.copy(alpha = 0.55f))
             .padding(vertical = 8.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(color.copy(alpha = 0.15f)),
+                .size(26.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(color.copy(alpha = 0.13f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(15.dp))
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
         }
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f, fill = false)) {
@@ -568,9 +541,9 @@ private fun AnalyticsCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    Icons.Rounded.CalendarMonth,
+                    painter = painterResource(R.drawable.cat_calendar),
                     contentDescription = null,
-                    tint = c.gold,
+                    tint = c.textSecondary,
                     modifier = Modifier.size(18.dp),
                 )
                     Spacer(Modifier.width(8.dp))
@@ -837,8 +810,8 @@ private fun WeekCalendar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(c.card.copy(alpha = 0.55f))
+            .clip(RoundedCornerShape(20.dp))
+            .background(c.card.copy(alpha = 0.72f))
             .padding(horizontal = 12.dp, vertical = 14.dp),
     ) {
         Row(
@@ -972,8 +945,8 @@ private fun MonthTrendCalendar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(c.card.copy(alpha = 0.55f))
+            .clip(RoundedCornerShape(20.dp))
+            .background(c.card.copy(alpha = 0.72f))
             .padding(horizontal = 12.dp, vertical = 14.dp),
     ) {
         Row(

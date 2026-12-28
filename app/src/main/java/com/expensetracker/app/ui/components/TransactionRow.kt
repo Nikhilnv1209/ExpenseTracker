@@ -79,13 +79,8 @@ fun TransactionRow(
         animationSpec = spring(dampingRatio = 0.7f, stiffness = 520f),
         label = "rowScale",
     )
-    val glow by animateFloatAsState(
-        targetValue = if (pressed) 1f else 0.72f,
-        animationSpec = tween(180),
-        label = "rowGlow",
-    )
     val bg by animateColorAsState(
-        targetValue = if (pressed) c.cardRaised.copy(alpha = 0.88f) else c.card.copy(alpha = 0.58f),
+        targetValue = if (pressed) c.cardRaised else c.card.copy(alpha = 0.72f),
         animationSpec = tween(140),
         label = "rowBg",
     )
@@ -109,30 +104,6 @@ fun TransactionRow(
             }
             .clip(RoundedCornerShape(20.dp))
             .background(bg)
-            .drawBehind {
-                // Category-tinted ambient light on the leading edge.
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            catColor.copy(alpha = 0.065f * glow),
-                            Color.Transparent,
-                        ),
-                        center = Offset(0f, size.height * 0.5f),
-                        radius = size.width * 0.52f,
-                    )
-                )
-                // Soft top sheen so the card feels lit, not flat.
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.03f * glow),
-                            Color.Transparent,
-                        ),
-                        startY = 0f,
-                        endY = size.height * 0.48f,
-                    )
-                )
-            }
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -143,36 +114,16 @@ fun TransactionRow(
     ) {
         Box(
             modifier = Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .drawBehind {
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                catColor.copy(alpha = 0.16f * glow),
-                                catColor.copy(alpha = 0.055f),
-                            ),
-                            start = Offset.Zero,
-                            end = Offset(size.width, size.height),
-                        )
-                    )
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.07f),
-                                Color.Transparent,
-                            ),
-                            endY = size.height * 0.55f,
-                        )
-                    )
-                },
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(catColor.copy(alpha = 0.13f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = categoryIcon(transaction.category),
                 contentDescription = null,
-                tint = lerp(catColor, Color.White, 0.20f),
-                modifier = Modifier.size(25.dp),
+                tint = catColor,
+                modifier = Modifier.size(24.dp),
             )
         }
 
@@ -190,7 +141,7 @@ fun TransactionRow(
             Text(
                 text = meta,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = catColor.copy(alpha = 0.85f),
+                color = c.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

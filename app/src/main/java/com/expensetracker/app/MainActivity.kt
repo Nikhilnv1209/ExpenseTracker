@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
                     val backStackEntry by navController.currentBackStackEntryAsState()
                     val currentRoute = backStackEntry?.destination?.route
                     val hazeState = remember { HazeState() }
+                    dev.chrisbanes.haze.HazeFeatureFlags.isPlatformBackdropEnabled = true
                     Box(modifier = Modifier.fillMaxSize()) {
                     LaunchedEffect(pendingId, currentRoute) {
                         if (pendingId != null && currentRoute != null && currentRoute != "home") {

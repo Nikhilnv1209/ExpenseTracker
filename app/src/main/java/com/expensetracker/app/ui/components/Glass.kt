@@ -60,29 +60,7 @@ fun WarmBackdrop(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(c.canvas)
-            .drawWithCache {
-                val topBloom = Brush.radialGradient(
-                    colors = listOf(c.gold.copy(alpha = 0.10f), Color.Transparent),
-                    center = Offset(size.width * 0.18f, size.height * 0.02f),
-                    radius = size.width * 0.95f,
-                )
-                val bottomBloom = Brush.radialGradient(
-                    colors = listOf(SageSoft.copy(alpha = 0.06f), Color.Transparent),
-                    center = Offset(size.width * 0.92f, size.height * 0.72f),
-                    radius = size.width * 1.05f,
-                )
-                val vignette = Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f)),
-                    startY = size.height * 0.55f,
-                    endY = size.height,
-                )
-                onDrawBehind {
-                    drawRect(topBloom)
-                    drawRect(bottomBloom)
-                    drawRect(vignette)
-                }
-            },
+            .background(c.canvas),
     )
 }
 
@@ -116,18 +94,7 @@ fun GlassSurface(
             .scale(scale)
             .then(if (elevation > 0.dp) Modifier.shadow(elevation, shape, clip = false) else Modifier)
             .clip(shape)
-            .background(c.card.copy(alpha = 0.70f * fillAlpha))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        c.gold.copy(alpha = 0.05f * fillAlpha),
-                        Color.Transparent,
-                        c.secondary.copy(alpha = 0.03f * fillAlpha),
-                    ),
-                    start = Offset.Zero,
-                    end = Offset.Infinite,
-                )
-            )
+            .background(c.card.copy(alpha = 0.72f * fillAlpha))
             .then(
                 if (tintAlpha > 0f && tint != Color.Transparent) {
                     Modifier.background(tint.copy(alpha = tintAlpha))
@@ -158,9 +125,8 @@ fun IconOrb(
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
-            .background(wash)
-            .border(1.dp, tint.copy(alpha = 0.18f), CircleShape),
+            .clip(RoundedCornerShape(12.dp))
+            .background(wash),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -228,14 +194,8 @@ fun GoldButton(
             .fillMaxWidth()
             .height(height)
             .scale(scale)
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(c.goldSoft, c.gold, c.goldDeep),
-                    start = Offset.Zero,
-                    end = Offset(900f, 200f),
-                )
-            )
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.gold)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -310,7 +270,7 @@ fun GlassPill(
 
 /** True circle with the soft glow the design uses for status dots. */
 @Composable
-fun Dot(color: Color, size: Dp = 6.dp, modifier: Modifier = Modifier, glow: Boolean = true) {
+fun Dot(color: Color, size: Dp = 6.dp, modifier: Modifier = Modifier, glow: Boolean = false) {
     androidx.compose.foundation.Canvas(modifier = modifier.size(size)) {
         val r = this.size.minDimension / 2f
         if (glow) {
