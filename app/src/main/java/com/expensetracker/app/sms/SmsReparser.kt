@@ -6,6 +6,7 @@ import com.expensetracker.app.ai.LocalLlmEngine
 import com.expensetracker.app.ai.LocalModelStore
 import com.expensetracker.app.data.local.AccountDao
 import com.expensetracker.app.data.local.AccountEntity
+import com.expensetracker.app.data.local.AccountMatcher
 import com.expensetracker.app.data.local.AliasDao
 import com.expensetracker.app.data.local.CategoryRuleDao
 import com.expensetracker.app.data.local.TransactionDao
@@ -113,18 +114,9 @@ class SmsReparser @Inject constructor(
             ?.let { Category.fromDisplayName(it) } ?: parsed.category
     }
 
-    /** Matches the parsed SMS bank/last4 to a saved account, tolerating name variants. */
-    private suspend fun resolveAccount(parsed: ParsedSmsTransaction): AccountEntity? {
-        val last4 = parsed.accountLast4 ?: return null
-        val accounts = accountDao.getAll().filter { it.last4 == last4 }
-        if (accounts.isEmpty()) return null
-        accounts.find { it.bankName.equals(parsed.bankName, ignoreCase = true) }?.let { return it }
-        val parsedBank = parsed.bankName.lowercase().trim()
-        return accounts.find { saved ->
-            val bank = saved.bankName.lowercase().trim()
-            bank.contains(parsedBank) || parsedBank.contains(bank)
-        } ?: accounts.singleOrNull()
-    }
+    /** Matches the parsed SMS bank/last4 to a saved account, tolerating name and last3/last4 variants. */
+    private suspend fun resolveAccount(parsed: ParsedSmsTransaction): AccountEntity? =
+        AccountMatcher.findBest(accountDao.getAll(), parsed.bankName, parsed.accountLast4)
 
     private fun formatBankLabel(bank: String, last4: String?): String =
         if (last4.isNullOrBlank()) bank else "$bank ··$last4"

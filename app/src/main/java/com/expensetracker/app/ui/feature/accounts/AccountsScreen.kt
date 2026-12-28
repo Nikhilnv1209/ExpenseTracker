@@ -1,6 +1,7 @@
 package com.expensetracker.app.ui.feature.accounts
 
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -26,9 +28,11 @@ import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,12 +40,14 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -51,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -61,8 +68,15 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.expensetracker.app.data.local.AccountEntity
 import com.expensetracker.app.data.local.AccountKind
+import com.expensetracker.app.data.local.AccountVariant
 import com.expensetracker.app.data.local.DetectedAccount
+import com.expensetracker.app.data.local.allVariants
+import com.expensetracker.app.data.local.decodeAccountVariations
+import com.expensetracker.app.data.local.normalizeBankName
 import com.expensetracker.app.ui.components.GlassCard
+import com.expensetracker.app.ui.components.TransactionRow
+import com.expensetracker.app.ui.feature.home.currencies
+import com.expensetracker.app.ui.theme.AppTheme
 
 private val Accent = Color(0xFF7C3AED)
 
@@ -72,12 +86,14 @@ private data class AccountDraft(
     val bankName: String = "",
     val kind: AccountKind = AccountKind.BANK,
     val last4: String = "",
+    val variations: List<AccountVariant> = emptyList(),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountsScreen(
     onBack: () -> Unit,
+    onOpenTransaction: (Long) -> Unit = {},
     viewModel: AccountsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -96,6 +112,7 @@ fun AccountsScreen(
         AccountEditorDialog(
             draft = draft,
             banks = uiState.banks,
+            suggestions = uiState.variants,
             onDismiss = { editing = null },
             onSave = { updated ->
                 viewModel.saveAccount(
@@ -104,6 +121,7 @@ fun AccountsScreen(
                     bankName = updated.bankName,
                     kind = updated.kind,
                     last4 = updated.last4,
+                    variations = updated.variations,
                 )
                 editing = null
             },
@@ -144,6 +162,24 @@ fun AccountsScreen(
                 }
             },
             actions = {
+                IconButton(
+                    onClick = { viewModel.organizeWithAi() },
+                    enabled = !uiState.aiWorking,
+                ) {
+                    if (uiState.aiWorking) {
+                        CircularProgressIndicator(
+                            color = Accent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Group account variants with AI",
+                            tint = Accent,
+                        )
+                    }
+                }
                 IconButton(onClick = { editing = AccountDraft() }) {
                     Icon(Icons.Rounded.Add, contentDescription = "Add bank or card", tint = Accent)
                 }
@@ -206,16 +242,7 @@ fun AccountsScreen(
                 items(uiState.accounts, key = { it.account.id }) { row ->
                     AccountCard(
                         row = row,
-                        onEdit = {
-                            editing = AccountDraft(
-                                id = row.account.id,
-                                name = row.account.name,
-                                bankName = row.account.bankName,
-                                kind = runCatching { AccountKind.valueOf(row.account.kind) }
-                                    .getOrDefault(AccountKind.BANK),
-                                last4 = row.account.last4,
-                            )
-                        },
+                        onView = { viewModel.openAccountDetail(row.account) },
                         onDelete = { deleting = row.account },
                     )
                 }
@@ -238,6 +265,7 @@ fun AccountsScreen(
                 items(uiState.detected, key = { "detected-${it.bankName}-${it.last4}" }) { detected ->
                     DetectedAccountCard(
                         detected = detected,
+                        onView = { viewModel.openDetectedDetail(detected) },
                         onAdd = {
                             editing = AccountDraft(
                                 name = "${detected.bankName} ··${detected.last4}",
@@ -251,12 +279,107 @@ fun AccountsScreen(
             }
         }
     }
+
+    uiState.detail?.let { detail ->
+        ModalBottomSheet(
+            onDismissRequest = { viewModel.closeDetail() },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = AppTheme.colors.card,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 4.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(AppTheme.colors.textFaint.copy(alpha = 0.35f)),
+                )
+            },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = detail.title,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = AppTheme.colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = detail.subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AppTheme.colors.textMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    detail.account?.let { account ->
+                        Text(
+                            text = "Edit",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Accent,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    editing = AccountDraft(
+                                        id = account.id,
+                                        name = account.name,
+                                        bankName = account.bankName,
+                                        kind = runCatching { AccountKind.valueOf(account.kind) }
+                                            .getOrDefault(AccountKind.BANK),
+                                        last4 = account.last4,
+                                        variations = decodeAccountVariations(account.variations),
+                                    )
+                                    viewModel.closeDetail()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                if (detail.transactions.isEmpty()) {
+                    Text(
+                        text = "No transactions linked yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AppTheme.colors.textMuted,
+                        modifier = Modifier.padding(vertical = 20.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 500.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(detail.transactions, key = { it.id }) { transaction ->
+                            TransactionRow(
+                                transaction = transaction,
+                                currency = currencies[1],
+                                onClick = {
+                                    viewModel.closeDetail()
+                                    onOpenTransaction(transaction.id)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun AccountCard(
     row: AccountRow,
-    onEdit: () -> Unit,
+    onView: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val account = row.account
@@ -270,7 +393,7 @@ private fun AccountCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onEdit)
+                .clickable(onClick = onView)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -299,6 +422,8 @@ private fun AccountCard(
                 Text(
                     text = buildString {
                         append(account.bankName).append(" ··").append(account.last4)
+                        val extra = decodeAccountVariations(account.variations).size
+                        if (extra > 0) append(" · +").append(extra).append(" variant").append(if (extra == 1) "" else "s")
                         append(" · ")
                         append(if (row.transactionCount == 1) "1 transaction" else "${row.transactionCount} transactions")
                     },
@@ -323,6 +448,7 @@ private fun AccountCard(
 @Composable
 private fun DetectedAccountCard(
     detected: DetectedAccount,
+    onView: () -> Unit,
     onAdd: () -> Unit,
 ) {
     GlassCard(
@@ -334,6 +460,7 @@ private fun DetectedAccountCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .clickable(onClick = onView)
                 .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -364,12 +491,21 @@ private fun DetectedAccountCard(
 private fun AccountEditorDialog(
     draft: AccountDraft,
     banks: List<String>,
+    suggestions: List<DetectedAccount>,
     onDismiss: () -> Unit,
     onSave: (AccountDraft) -> Unit,
 ) {
     var form by remember(draft) { mutableStateOf(draft) }
     var bankMenu by remember { mutableStateOf(false) }
-    val canSave = form.name.isNotBlank() && form.bankName.isNotBlank() && form.last4.length in 3..4
+    val canSave = form.name.isNotBlank() && form.bankName.isNotBlank() && form.last4.length in 2..4
+    val addedVariants = form.variations + AccountVariant(form.bankName, form.last4)
+    val availableSuggestions = suggestions
+        .filter { s ->
+            addedVariants.none {
+                normalizeBankName(it.bankName) == normalizeBankName(s.bankName) && it.last4 == s.last4
+            }
+        }
+        .sortedByDescending { normalizeBankName(it.bankName) == normalizeBankName(form.bankName) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -465,6 +601,95 @@ private fun AccountEditorDialog(
                         selected = form.kind == AccountKind.CARD,
                         onClick = { form = form.copy(kind = AccountKind.CARD) },
                         label = { Text("Card") },
+                    )
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Text("Variations", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "Pick other variants from your SMS that belong to this same account.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                )
+                form.variations.forEach { variant ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${variant.bankName} ··${variant.last4}",
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        IconButton(
+                            onClick = {
+                                form = form.copy(variations = form.variations - variant)
+                            },
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = "Remove variation",
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                    }
+                }
+                if (availableSuggestions.isNotEmpty()) {
+                    Text(
+                        text = "From your SMS",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    )
+                    availableSuggestions.forEach { suggestion ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Accent.copy(alpha = 0.07f))
+                                .clickable {
+                                    form = form.copy(
+                                        variations = form.variations + AccountVariant(
+                                            suggestion.bankName,
+                                            suggestion.last4,
+                                        )
+                                    )
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${suggestion.bankName} ··${suggestion.last4}",
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (suggestion.transactionCount == 1) "1 transaction" else "${suggestion.transactionCount} transactions",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Add variation",
+                                tint = Accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "No other SMS variants found for this bank yet.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                     )
                 }
             }

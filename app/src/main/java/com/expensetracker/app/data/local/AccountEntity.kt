@@ -22,6 +22,7 @@ data class AccountEntity(
     val bankName: String,
     val kind: String,
     val last4: String,
+    val variations: String = "",
 )
 
 /** A bank/last4 pair seen in imported transactions that is not linked to an account yet. */

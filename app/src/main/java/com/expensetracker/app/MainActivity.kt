@@ -171,7 +171,12 @@ class MainActivity : ComponentActivity() {
                             AliasesScreen(onBack = { navController.popBackStack() })
                         }
                         composable("accounts") {
-                            AccountsScreen(onBack = { navController.popBackStack() })
+                            AccountsScreen(
+                                onBack = { navController.popBackStack() },
+                                onOpenTransaction = { id ->
+                                    navController.navigate("transaction_detail/$id")
+                                },
+                            )
                         }
                         composable("ignored") {
                             IgnoredSendersScreen(onBack = { navController.popBackStack() })

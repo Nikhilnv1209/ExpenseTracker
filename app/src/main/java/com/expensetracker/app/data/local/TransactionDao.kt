@@ -121,14 +121,63 @@ interface TransactionDao {
         last4: String,
     ): Int
 
+    @Query("""
+        UPDATE transactions SET accountId = :accountId, accountName = :accountName
+        WHERE (accountId IS NULL OR accountId != :accountId)
+          AND LOWER(bankName) = LOWER(:bankName)
+          AND (
+              accountLast4 = :last4
+              OR (:last4 LIKE '%' || accountLast4)
+              OR (accountLast4 LIKE '%' || :last4)
+          )
+    """)
+    suspend fun linkTransactionsToAccountVariation(
+        accountId: Long,
+        accountName: String,
+        bankName: String,
+        last4: String,
+    ): Int
+
     @Query("UPDATE transactions SET accountName = :accountName WHERE accountId = :accountId")
     suspend fun renameAccountInTransactions(accountId: Long, accountName: String)
+
+    @Query("UPDATE transactions SET accountId = :accountId, accountName = :accountName WHERE id = :id")
+    suspend fun setAccountForTransaction(id: Long, accountId: Long, accountName: String)
+
+    @Query("""
+        SELECT * FROM transactions
+        WHERE accountLast4 IS NOT NULL
+          AND (
+              accountLast4 = :last4
+              OR (:last4 LIKE '%' || accountLast4)
+              OR (accountLast4 LIKE '%' || :last4)
+          )
+    """)
+    suspend fun getTransactionsByDigits(last4: String): List<TransactionEntity>
 
     @Query("UPDATE transactions SET accountId = NULL, accountName = NULL WHERE accountId = :accountId")
     suspend fun unlinkAccountFromTransactions(accountId: Long)
 
     @Query("SELECT COUNT(*) FROM transactions WHERE accountId = :accountId")
     suspend fun countTransactionsForAccount(accountId: Long): Int
+
+    @Query("SELECT * FROM transactions WHERE accountId = :accountId ORDER BY date DESC, smsDate DESC, id DESC")
+    suspend fun getTransactionsForAccount(accountId: Long): List<TransactionEntity>
+
+    @Query("""
+        SELECT * FROM transactions
+        WHERE accountId IS NULL
+          AND bankName IS NOT NULL
+          AND accountLast4 IS NOT NULL
+          AND LOWER(bankName) = LOWER(:bankName)
+          AND (
+              accountLast4 = :last4
+              OR (:last4 LIKE '%' || accountLast4)
+              OR (accountLast4 LIKE '%' || :last4)
+          )
+        ORDER BY date DESC, smsDate DESC, id DESC
+    """)
+    suspend fun getUnlinkedTransactionsForVariant(bankName: String, last4: String): List<TransactionEntity>
 
     @Query("""
         SELECT bankName, accountLast4 AS last4, COUNT(*) AS transactionCount
@@ -140,6 +189,16 @@ interface TransactionDao {
         ORDER BY transactionCount DESC, bankName ASC
     """)
     suspend fun getDetectedAccounts(): List<DetectedAccount>
+
+    @Query("""
+        SELECT bankName, accountLast4 AS last4, COUNT(*) AS transactionCount
+        FROM transactions
+        WHERE bankName IS NOT NULL
+          AND accountLast4 IS NOT NULL
+        GROUP BY bankName, accountLast4
+        ORDER BY transactionCount DESC, bankName ASC
+    """)
+    suspend fun getAllAccountVariants(): List<DetectedAccount>
 
     @Query("UPDATE transactions SET category = :category WHERE id = :id")
     suspend fun updateCategory(id: Long, category: String)

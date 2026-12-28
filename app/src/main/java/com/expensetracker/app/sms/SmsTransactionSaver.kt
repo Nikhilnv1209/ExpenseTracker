@@ -3,6 +3,7 @@ package com.expensetracker.app.sms
 import android.content.Context
 import android.util.Log
 import com.expensetracker.app.ExpenseTrackerApplication
+import com.expensetracker.app.data.local.AccountMatcher
 import com.expensetracker.app.data.local.toEntity
 import com.expensetracker.app.domain.model.Category
 import com.expensetracker.app.domain.model.Transaction
@@ -76,7 +77,7 @@ object SmsTransactionSaver {
 
         val resolvedAlias = aliasDao.findByOriginalTitle(parsed.description)?.alias
         val account = parsed.accountLast4?.let { last4 ->
-            accountDao.findByBankAndLast4(parsed.bankName, last4)
+            AccountMatcher.findBest(accountDao.getAll(), parsed.bankName, last4)
         }
         val ruleCategory = categoryRuleDao.findByTitle(parsed.description)?.category
             ?.let { Category.fromDisplayName(it) } ?: parsed.category
