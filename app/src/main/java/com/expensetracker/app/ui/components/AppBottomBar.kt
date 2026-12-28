@@ -95,8 +95,8 @@ fun AppBottomBar(
             contrast(0.04f)
             whitePoint(-0.08f)
             chromaMultiplier(1.04f)
-            rimHighlight(0.55f, 1.dp, 0f)
-            edgeOutline(Color.Black.copy(alpha = 0.35f), 0.7.dp, 0f)
+            rimHighlight(0f, 0.dp, 0f)
+            edgeOutline(Color.Transparent, 0.dp, 0f)
         }
     }
     Box(

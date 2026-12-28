@@ -1,5 +1,10 @@
 package com.expensetracker.app.ui.feature.agent
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -89,6 +94,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -123,6 +129,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.expensetracker.app.R
 import kotlin.math.roundToInt
@@ -140,6 +147,9 @@ import com.expensetracker.app.ui.components.MarkdownBlock
 import com.expensetracker.app.ui.components.MarkdownTable
 import com.expensetracker.app.ui.components.splitMarkdownByTables
 import com.expensetracker.app.ui.theme.AppTheme
+import com.expensetracker.app.voice.TinyAsrRecorder
+import com.expensetracker.app.voice.TinyAsrStream
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -182,6 +192,101 @@ fun AgentChatScreen(
     var modelLoadError by remember(settingsVersion) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+
+    val voiceRecorder = remember { TinyAsrRecorder() }
+    val voiceStream = remember { arrayOfNulls<TinyAsrStream>(1) }
+    var isRecording by remember { mutableStateOf(false) }
+    var isTranscribing by remember { mutableStateOf(false) }
+    var liveCommitted by remember { mutableStateOf("") }
+    var livePartial by remember { mutableStateOf("") }
+    var startMicRequested by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            voiceRecorder.stop()
+            voiceStream[0]?.cancel()
+            voiceStream[0] = null
+        }
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            startMicRequested = true
+        } else {
+            Toast.makeText(context, "Microphone permission needed", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun startVoice() {
+        val stream = TinyAsrStream(context) { committed, partial ->
+            scope.launch(Dispatchers.Main) {
+                liveCommitted = committed
+                livePartial = partial
+            }
+        }
+        voiceStream[0] = stream
+        stream.start()
+        val started = voiceRecorder.start { chunk -> voiceStream[0]?.push(chunk) }
+        if (started) {
+            liveCommitted = ""
+            livePartial = ""
+            isRecording = true
+        } else {
+            stream.cancel()
+            voiceStream[0] = null
+            Toast.makeText(context, "Could not start microphone", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun stopVoice() {
+        if (!isRecording) return
+        isRecording = false
+        isTranscribing = true
+        val stream = voiceStream[0]
+        voiceStream[0] = null
+        if (stream == null) {
+            isTranscribing = false
+            return
+        }
+        scope.launch(Dispatchers.Default) {
+            voiceRecorder.stop()
+            stream.stop { finalText ->
+                scope.launch(Dispatchers.Main) {
+                    isTranscribing = false
+                    liveCommitted = ""
+                    livePartial = ""
+                    if (finalText.isNotBlank()) {
+                        input = if (input.isBlank()) finalText else input.trimEnd() + " " + finalText
+                    } else {
+                        Toast.makeText(context, "No speech detected", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(startMicRequested) {
+        if (startMicRequested) {
+            startMicRequested = false
+            if (!isRecording) startVoice()
+        }
+    }
+
+    fun toggleVoiceInput() {
+        if (isTranscribing) return
+        if (isRecording) {
+            stopVoice()
+        } else {
+            val granted = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            } else {
+                startVoice()
+            }
+        }
+    }
 
     // Reopening the chat restores the latest saved session and lands on its
     // last message, so the conversation is ready to continue immediately.
@@ -372,23 +477,33 @@ fun AgentChatScreen(
                         lineHeight = 20.sp,
                         letterSpacing = 0.1.sp,
                     )
+                    val liveSuffix = listOf(liveCommitted, livePartial)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ")
+                    val composerDisplay = if (isRecording || isTranscribing) {
+                        listOf(input.trim(), liveSuffix).filter { it.isNotBlank() }.joinToString(" ")
+                    } else {
+                        input
+                    }
                     BasicTextField(
-                        value = input,
-                        onValueChange = { input = it },
+                        value = composerDisplay,
+                        onValueChange = { if (!isRecording && !isTranscribing) input = it },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 30.dp, max = 100.dp),
                         textStyle = composerStyle,
                         cursorBrush = SolidColor(colors.gold),
-                        enabled = isEnabled && !isLoading,
+                        enabled = isEnabled && !isLoading && !isRecording && !isTranscribing,
                         maxLines = 4,
                         keyboardOptions = KeyboardOptions.Default.copy(imeAction = ImeAction.Default),
                         decorationBox = { innerTextField ->
                             Box {
-                                if (input.isBlank()) {
+                                if (composerDisplay.isBlank()) {
                                     Text(
-                                        text = "Ask about your finances...",
-                                        style = composerStyle.copy(color = colors.textMuted),
+                                        text = if (isRecording) "Listening…" else "Ask about your finances...",
+                                        style = composerStyle.copy(
+                                            color = if (isRecording) colors.expense.copy(alpha = 0.85f) else colors.textMuted,
+                                        ),
                                     )
                                 }
                                 innerTextField()
@@ -438,6 +553,48 @@ fun AgentChatScreen(
                             )
                         } else {
                             Spacer(Modifier.weight(1f))
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .alpha(if (isLoading) 0.48f else 1f)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        isRecording -> colors.expense.copy(alpha = 0.18f)
+                                        isTranscribing -> colors.gold.copy(alpha = 0.14f)
+                                        else -> colors.card.copy(alpha = 0.7f)
+                                    }
+                                )
+                                .clickable(
+                                    enabled = !isLoading && !isTranscribing,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { toggleVoiceInput() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isTranscribing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = colors.gold,
+                                    strokeWidth = 2.dp,
+                                )
+                            } else if (isRecording) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Stop,
+                                    contentDescription = "Stop recording",
+                                    tint = colors.expense,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            } else {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_mic),
+                                    contentDescription = "Voice input",
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
                         }
 
                         Box(
