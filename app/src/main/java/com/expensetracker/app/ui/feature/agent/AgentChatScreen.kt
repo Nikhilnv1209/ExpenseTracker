@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -147,6 +148,7 @@ import com.expensetracker.app.ui.components.MarkdownBlock
 import com.expensetracker.app.ui.components.MarkdownTable
 import com.expensetracker.app.ui.components.splitMarkdownByTables
 import com.expensetracker.app.ui.theme.AppTheme
+import com.expensetracker.app.tts.LocalTts
 import com.expensetracker.app.voice.TinyAsrRecorder
 import com.expensetracker.app.voice.TinyAsrStream
 import kotlinx.coroutines.Dispatchers
@@ -192,6 +194,34 @@ fun AgentChatScreen(
     var modelLoadError by remember(settingsVersion) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val localTts = remember { LocalTts(context) }
+    var speakingKey by remember { mutableStateOf<Int?>(null) }
+    var ttsLoadingKey by remember { mutableStateOf<Int?>(null) }
+    DisposableEffect(Unit) { onDispose { localTts.release() } }
+
+    fun toggleSpeak(key: Int, text: String) {
+        if (speakingKey == key || ttsLoadingKey == key) {
+            localTts.stop()
+            speakingKey = null
+            ttsLoadingKey = null
+            return
+        }
+        speakingKey = null
+        ttsLoadingKey = key
+        localTts.speak(
+            text = text,
+            onStart = {
+                ttsLoadingKey = null
+                speakingKey = key
+            },
+            onDone = { if (speakingKey == key) speakingKey = null },
+            onError = { message ->
+                if (ttsLoadingKey == key) ttsLoadingKey = null
+                if (speakingKey == key) speakingKey = null
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
 
     val voiceRecorder = remember { TinyAsrRecorder() }
     val voiceStream = remember { arrayOfNulls<TinyAsrStream>(1) }
@@ -691,11 +721,14 @@ fun AgentChatScreen(
                 }
             }
 
-            items(messages) { msg ->
+            itemsIndexed(messages) { index, msg ->
                 MessageBubble(
                     msg = msg,
                     isStreaming = msg.isRunning,
                     onRetry = viewModel::retryLast,
+                    isSpeaking = speakingKey == index,
+                    isSpeechLoading = ttsLoadingKey == index,
+                    onSpeak = { toggleSpeak(index, msg.text) },
                 )
             }
 
@@ -1150,6 +1183,9 @@ private fun MessageBubble(
     msg: com.expensetracker.app.ai.AgentMessage,
     isStreaming: Boolean,
     onRetry: () -> Unit,
+    isSpeaking: Boolean = false,
+    isSpeechLoading: Boolean = false,
+    onSpeak: (() -> Unit)? = null,
 ) {
     val colors = AppTheme.colors
     val isUser = msg.role == AgentMessageRole.USER
@@ -1261,6 +1297,38 @@ private fun MessageBubble(
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
+                            }
+                        }
+                    }
+                    if (onSpeak != null && !isStreaming) {
+                        Spacer(Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isSpeaking) colors.gold.copy(alpha = 0.14f) else Color.Transparent
+                                )
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onSpeak,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isSpeechLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    color = colors.gold,
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_speaker),
+                                    contentDescription = if (isSpeaking) "Stop reading aloud" else "Read aloud",
+                                    tint = if (isSpeaking) colors.gold else colors.textMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
                     }

@@ -117,6 +117,9 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze:2.3.0")
     implementation("dev.chrisbanes.haze:haze-glass:2.3.0")
 
+    // On-device TTS (Supertonic 3 via sherpa-onnx)
+    implementation(files("libs/sherpa-onnx-2.0.4.aar"))
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

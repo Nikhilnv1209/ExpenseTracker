@@ -4,6 +4,11 @@ Everything here runs **fully offline on the phone**. No audio, SMS, or transacti
 text leaves the device. This file documents what is needed to build/rebuild each
 on-device component so nobody has to guess.
 
+Components:
+1. SMS parsing — LiteRT-LM + Qwen3.5-0.8B (Gradle-only)
+2. Voice input (STT) — TinyASR Rust → ARM64 via JNI (Rust + NDK build-time)
+3. Voice output (TTS) — Supertonic 3 int8 via sherpa-onnx (Gradle-only, prebuilt AAR)
+
 ---
 
 ## 1. SMS parsing — LiteRT-LM + Qwen3.5-0.8B
@@ -170,3 +175,62 @@ obligations for the combined work. The model files were trained on YODAS v3
 
 - `/tmp/ndk/android-ndk-r27c` — NDK extract
 - `/tmp/tinyasr-src` — TinyASR sources + `target/aarch64-linux-android/release/libtinyasr.a`
+
+---
+
+## 3. Text-to-speech — Supertonic 3 int8 via sherpa-onnx
+
+Agent replies can be read aloud on-device with no network. No Rust/NDK step is
+needed for TTS: sherpa-onnx ships a prebuilt Android AAR and the model assets are
+bundled in the APK.
+
+| Item | Value |
+|---|---|
+| Runtime | **sherpa-onnx 2.0.4** Android AAR, committed at `app/libs/sherpa-onnx-2.0.4.aar` (~55 MB; APK keeps arm64-v8a libs only) |
+| Gradle | `implementation(files("libs/sherpa-onnx-2.0.4.aar"))` in `app/build.gradle.kts` |
+| Model | **Supertonic 3 int8** (99M params, 31 languages incl. English + Hindi, 44.1 kHz) |
+| Source | https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2 |
+| Bundled assets | `app/src/main/assets/tts/supertonic/` (~139 MB uncompressed) |
+| Code | `tts/LocalTts.kt`, speaker button on assistant messages in `AgentChatScreen.kt` |
+
+### Bundled Supertonic 3 files
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `text_encoder.int8.onnx` | 36,416,150 | `c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff` |
+| `vector_estimator.int8.onnx` | 78,400,833 | `20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd` |
+| `vocoder.int8.onnx` | 25,991,073 | `e923d60f53f95eb1ce235f1dc33ec56d9c057823c96fa6f8acf98f32b0da6152` |
+| `duration_predictor.int8.onnx` | 3,700,147 | `c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db` |
+| `voice.bin` | 517,168 | `67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8` |
+| `tts.json` | 8,253 | `42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09` |
+| `unicode_indexer.bin` | 262,144 | `8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30` |
+
+AAR SHA-256: `1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc`
+
+### Rebuild
+
+No native build step — just replace the AAR/model files if updating, then:
+
+```bash
+./gradlew :app:assembleRelease
+```
+
+The release APK currently bundles both voice stacks and the TTS model (~269 MB).
+
+### Runtime pipeline
+
+1. Speaker icon under an assistant reply starts `LocalTts.speak()` on a single worker thread.
+2. First use extracts the 7 Supertonic files from `assets/tts/supertonic/` to
+   `filesDir/tts/supertonic/` (then reuses them).
+3. Creates `OfflineTts` (sherpa-onnx) with `OfflineTtsSupertonicModelConfig` and
+   `numThreads = 2`, CPU provider. The model stays loaded for the screen lifetime.
+4. Language: Devanagari text → `hi`; otherwise `en` (Supertonic supports 31 languages;
+   `GenerationConfig.extra = {"lang": ...}`). Markdown symbols are stripped first.
+5. `generateWithConfig` produces mono float PCM → streamed through `AudioTrack`
+   (CONTENT_TYPE_SPEECH). Tap the speaker again to stop (generation token cancels playback).
+6. `LocalTts.release()` on screen dispose stops playback and frees the native model.
+
+### Licensing note
+
+Supertonic 3 model is **OpenRAIL-M** (code MIT); voice/ONNX package includes its
+`LICENSE` in `assets/tts/supertonic/LICENSE`. sherpa-onnx is Apache-2.0.
