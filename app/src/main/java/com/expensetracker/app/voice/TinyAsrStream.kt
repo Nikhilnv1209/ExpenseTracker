@@ -21,9 +21,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 class TinyAsrStream(
     private val context: Context,
     private val onUpdate: (committed: String, partial: String) -> Unit,
+    private val onMissingModel: () -> Unit = {},
 ) {
     private val executor = Executors.newSingleThreadExecutor()
     private val started = AtomicBoolean(false)
+    private var missingNotified = false
 
     private var vadFile: java.io.File? = null
     private var lidPtr = 0L
@@ -158,7 +160,14 @@ class TinyAsrStream(
             val pack = if (hindi) PACK_HI else PACK_EN
             val langCode = if (hindi) "hi" else "en"
             val vad = vadFile ?: return
-            val asr = TinyAsrEngine.assetFile(context, "$pack.tzf")
+            val asr = TinyAsrEngine.modelFile(context, "$pack.tzf")
+            if (!asr.exists() || asr.length() == 0L) {
+                if (!missingNotified) {
+                    missingNotified = true
+                    onMissingModel()
+                }
+                return
+            }
             val models = TinyAsrNative.nativeLoad(asr.absolutePath, vad.absolutePath)
             if (models == 0L) {
                 Log.e("TinyAsr", "stream model load failed pack=$pack")

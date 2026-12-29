@@ -117,6 +117,9 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze:2.3.0")
     implementation("dev.chrisbanes.haze:haze-glass:2.3.0")
 
+    // On-demand TTS extraction helper (bzip2 tar)
+    implementation("org.apache.commons:commons-compress:1.27.1")
+
     // On-device TTS (Supertonic 3 via sherpa-onnx)
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
 

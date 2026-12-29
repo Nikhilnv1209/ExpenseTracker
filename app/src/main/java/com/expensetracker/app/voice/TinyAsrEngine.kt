@@ -9,6 +9,9 @@ import java.io.File
  * native API takes file paths. English pack: `en-es-it-pt`, Hindi: `hi-mr-ur`.
  */
 object TinyAsrEngine {
+    internal fun modelFile(context: Context, outName: String): File =
+        File(File(context.filesDir, "tinyasr").apply { mkdirs() }, outName)
+
     internal fun assetFile(context: Context, outName: String): File {
         val dir = File(context.filesDir, "tinyasr").apply { mkdirs() }
         synchronized(this) {

@@ -128,7 +128,9 @@ class LocalTts(private val context: Context) {
                 "unicode_indexer.bin",
                 "voice.bin",
             )
-            for (name in files) extractAsset(dir, name)
+            if (files.any { val f = File(dir, it); !f.exists() || f.length() == 0L }) {
+                throw IllegalStateException("Speech model not downloaded. Settings → Local Models")
+            }
             fun path(name: String) = File(dir, name).absolutePath
             val config = OfflineTtsConfig(
                 model = OfflineTtsModelConfig(
@@ -151,20 +153,6 @@ class LocalTts(private val context: Context) {
             val engine = OfflineTts(config = config)
             tts = engine
             return engine
-        }
-    }
-
-    private fun extractAsset(dir: File, name: String) {
-        val out = File(dir, name)
-        if (out.exists() && out.length() > 0L) return
-        val tmp = File(dir, "$name.part")
-        context.assets.open("tts/supertonic/$name").use { input ->
-            tmp.outputStream().use { output -> input.copyTo(output) }
-        }
-        if (out.exists()) out.delete()
-        if (!tmp.renameTo(out)) {
-            tmp.copyTo(out, overwrite = true)
-            tmp.delete()
         }
     }
 

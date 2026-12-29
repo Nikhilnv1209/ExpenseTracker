@@ -52,6 +52,7 @@ import com.expensetracker.app.ai.AiSettingsStore
 import com.expensetracker.app.ai.LocalLlmEngine
 import com.expensetracker.app.ai.LocalModel
 import com.expensetracker.app.ai.LocalModelStore
+import com.expensetracker.app.ai.VoiceModelStore
 import com.expensetracker.app.sms.LocalParseOutcome
 import com.expensetracker.app.sms.LocalSmsParser
 import com.expensetracker.app.sms.SmsMessage
@@ -70,14 +71,21 @@ fun LocalModelsScreen(
     val scope = rememberCoroutineScope()
     val store = remember { AiSettingsStore(context) }
     val states by LocalModelStore.states.collectAsState()
+    val voiceStates by VoiceModelStore.states.collectAsState()
     var parseSms by remember { mutableStateOf(store.localSmsParsing) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<LocalModel?>(null) }
+    var pendingDeleteVoice by remember { mutableStateOf<VoiceModelStore.VoiceModel?>(null) }
     var pendingDeleteFile by remember { mutableStateOf<LocalModelStore.StoredModel?>(null) }
     var storedFiles by remember { mutableStateOf(LocalModelStore.storedModels(context)) }
-    LaunchedEffect(states) { storedFiles = LocalModelStore.storedModels(context) }
+    LaunchedEffect(states, voiceStates) { storedFiles = LocalModelStore.storedModels(context) }
     val anyDownloaded = LocalModelStore.parserModel(context) != null
+    val qwenDownloaded = LocalModelStore.isDownloaded(context, LocalModelStore.QWEN35)
+    val voiceDownloaded = VoiceModelStore.models.count { VoiceModelStore.isDownloaded(context, it) }
+    val totalModels = 1 + VoiceModelStore.models.size
+    val downloadedModels = (if (qwenDownloaded) 1 else 0) + voiceDownloaded
+    val missingModels = totalModels - downloadedModels
 
     Scaffold(
         containerColor = colors.canvas,
@@ -123,6 +131,68 @@ fun LocalModelsScreen(
                 .padding(top = 6.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(colors.card.copy(alpha = 0.42f))
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "On-device models",
+                    color = colors.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    if (missingModels == 0) "All $totalModels models downloaded · ready offline"
+                    else "$downloadedModels of $totalModels downloaded",
+                    color = colors.textMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                )
+                if (missingModels > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            onClick = {
+                                if (!qwenDownloaded) LocalModelStore.startDownload(context, LocalModelStore.QWEN35)
+                                VoiceModelStore.models.forEach { m ->
+                                    if (!VoiceModelStore.isDownloaded(context, m)) {
+                                        VoiceModelStore.startDownload(context, m)
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.gold,
+                                contentColor = colors.canvas,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text("Download all", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                        Text(
+                            "${VoiceModelStore.models.sumOf { it.approxDownloadMb } + 464} MB total",
+                            color = colors.textMuted,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                }
+            }
+
+            Text(
+                "SMS & chat",
+                color = colors.textPrimary,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+            )
+
             LocalModelStore.models.forEach { model ->
                 ModelCard(
                     model = model,
@@ -134,15 +204,35 @@ fun LocalModelsScreen(
                 )
             }
 
-            if (storedFiles.isNotEmpty()) {
+            Text(
+                "Voice input & output",
+                color = colors.textPrimary,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+            )
+
+            VoiceModelStore.models.forEach { model ->
+                VoiceModelCard(
+                    model = model,
+                    state = voiceStates[model.id] ?: VoiceModelStore.DownloadState(),
+                    downloaded = VoiceModelStore.isDownloaded(context, model),
+                    onDownload = { VoiceModelStore.startDownload(context, model) },
+                    onCancel = { VoiceModelStore.cancel(model) },
+                    onDelete = { pendingDeleteVoice = model },
+                )
+            }
+
+            val extraStored = storedFiles.filter { it.fileName != LocalModelStore.QWEN35.fileName }
+            if (extraStored.isNotEmpty()) {
                 Text(
-                    "Downloaded models",
+                    "Other files",
                     color = colors.textPrimary,
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(start = 4.dp, top = 4.dp),
                 )
-                storedFiles.forEach { file ->
+                extraStored.forEach { file ->
                     StoredModelRow(
                         file = file,
                         onDelete = { pendingDeleteFile = file },
@@ -302,6 +392,32 @@ fun LocalModelsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) {
+                    Text("Cancel", color = colors.textMuted, fontSize = 13.sp)
+                }
+            },
+        )
+    }
+
+    pendingDeleteVoice?.let { model ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteVoice = null },
+            containerColor = colors.cardRaised,
+            title = { Text("Delete ${model.displayName}?", color = colors.textPrimary, fontSize = 17.sp) },
+            text = {
+                Text(
+                    "The downloaded files (~${model.approxDownloadMb} MB) will be removed from this phone. You can download them again later.",
+                    color = colors.textMuted,
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDeleteVoice = null
+                    VoiceModelStore.delete(context, model)
+                }) { Text("Delete", color = colors.expense, fontSize = 13.sp) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteVoice = null }) {
                     Text("Cancel", color = colors.textMuted, fontSize = 13.sp)
                 }
             },
@@ -469,6 +585,127 @@ private fun ModelCard(
                     Button(
                         onClick = onDownload,
                         shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.gold,
+                            contentColor = colors.canvas,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            if (state.downloadedBytes > 0) "Resume download" else "Download",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    if (state.downloadedBytes > 0) {
+                        TextButton(
+                            onClick = onDelete,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                        ) {
+                            Text("Delete", color = colors.expense, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceModelCard(
+    model: VoiceModelStore.VoiceModel,
+    state: VoiceModelStore.DownloadState,
+    downloaded: Boolean,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val colors = AppTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.card.copy(alpha = 0.42f))
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    model.displayName,
+                    color = colors.textPrimary,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "${model.detail} · ~${model.approxDownloadMb} MB",
+                    color = colors.textMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                )
+            }
+            if (downloaded) {
+                TextButton(
+                    onClick = onDelete,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text("Delete", color = colors.expense, fontSize = 13.sp, maxLines = 1)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        when {
+            downloaded -> {
+                Text("Downloaded · ready offline", color = colors.income, fontSize = 12.5.sp)
+            }
+            state.downloading -> {
+                LinearProgress(state.progress)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        "Downloading ${(state.progress * 100).toInt()}% · ${state.downloadedBytes / (1024 * 1024)} MB",
+                        color = colors.textMuted,
+                        fontSize = 12.sp,
+                    )
+                    TextButton(
+                        onClick = onCancel,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    ) {
+                        Text("Cancel", color = colors.textMuted, fontSize = 13.sp)
+                    }
+                }
+            }
+            state.extracting -> {
+                LinearProgress(state.progress)
+                Spacer(Modifier.height(8.dp))
+                Text("Extracting…", color = colors.textMuted, fontSize = 12.sp)
+            }
+            else -> {
+                if (state.downloadedBytes > 0) {
+                    LinearProgress(state.progress)
+                    Spacer(Modifier.height(8.dp))
+                }
+                val errorText = state.error
+                if (errorText != null) {
+                    Text(errorText, color = colors.expense, fontSize = 12.sp, lineHeight = 17.sp)
+                    Spacer(Modifier.height(6.dp))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Button(
+                        onClick = onDownload,
+                        shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.gold,
                             contentColor = colors.canvas,

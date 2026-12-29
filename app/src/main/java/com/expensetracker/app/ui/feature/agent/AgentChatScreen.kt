@@ -248,12 +248,24 @@ fun AgentChatScreen(
     }
 
     fun startVoice() {
-        val stream = TinyAsrStream(context) { committed, partial ->
-            scope.launch(Dispatchers.Main) {
-                liveCommitted = committed
-                livePartial = partial
-            }
-        }
+        val stream = TinyAsrStream(
+            context = context,
+            onUpdate = { committed, partial ->
+                scope.launch(Dispatchers.Main) {
+                    liveCommitted = committed
+                    livePartial = partial
+                }
+            },
+            onMissingModel = {
+                scope.launch(Dispatchers.Main) {
+                    Toast.makeText(
+                        context,
+                        "Download voice input model in Settings → Local Models",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+        )
         voiceStream[0] = stream
         stream.start()
         val started = voiceRecorder.start { chunk -> voiceStream[0]?.push(chunk) }

@@ -50,7 +50,8 @@ Committed to the repo (needed for every Gradle build / APK):
 |---|---|
 | `app/src/main/cpp/tinyasr_jni.cpp` | JNI bridge source (reference for rebuilds) |
 | `app/src/main/jniLibs/arm64-v8a/libtinyasr_jni.so` | Prebuilt native lib (~7 MB) packaged in the APK |
-| `app/src/main/assets/tinyasr/*.tzf.gz`, `silero_vad.onnx.gz`, `tinylid.bin.gz` | Models bundled in the APK (~67 MB compressed) |
+| `app/src/main/assets/tinyasr/silero_vad.onnx.gz`, `tinylid.bin.gz` | Shared VAD + language ID (~6 MB in APK) |
+| `app/src/main/assets/tts/supertonic/LICENSE` | License notice only |
 
 Build-time-only (not needed for normal Gradle builds):
 
@@ -113,15 +114,21 @@ Only steps 1–5 are needed again when:
 
 Everything else is a normal `./gradlew :app:assembleRelease`.
 
-### Model files bundled in the APK
+### Model files (downloaded on demand)
 
-Downloaded from `https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/<file>`
-at the pinned commit and placed in `app/src/main/assets/tinyasr/`:
+TinyASR language packs are no longer inside the APK. **Settings → Local Models**
+(`ai/VoiceModelStore.kt`) downloads them individually or with **Download all**:
 
-| File | Bytes | SHA-256 | Role |
+| File | Download URL | Download bytes | Extracted bytes | SHA-256 (source `.gz`) |
+|---|---|---:|---:|---|
+| `en-es-it-pt.tzf` | `https://raw.githubusercontent.com/dkaraush/tinyasr/8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0/models/en-es-it-pt.tzf.gz` | 32,201,841 | 36,923,569 | `7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20` |
+| `hi-mr-ur.tzf` | `https://raw.githubusercontent.com/dkaraush/tinyasr/8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0/models/hi-mr-ur.tzf.gz` | 31,845,599 | 42,916,681 | `5f537351717b1770462a9d5b5c073e02a8f861b7610afcf517f7b7127cff3840` |
+
+The `.gz` downloads are extracted to `filesDir/tinyasr/<pack>.tzf`.
+Shared VAD/language-ID files stay tiny and bundled in `assets/tinyasr/`:
+
+| Asset | Bytes | SHA-256 | Role |
 |---|---:|---|---|
-| `en-es-it-pt.tzf.gz` | 32,201,841 | `7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20` | English pack |
-| `hi-mr-ur.tzf.gz` | 31,845,599 | `5f537351717b1770462a9d5b5c073e02a8f861b7610afcf517f7b7127cff3840` | Hindi/Marathi/Urdu pack |
 | `silero_vad.onnx.gz` | 1,936,861 | `4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13` | Silero VAD (v5/v6) |
 | `tinylid.bin.gz` | 3,878,012 | `3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79` | Language ID (78 languages) |
 
@@ -190,10 +197,12 @@ bundled in the APK.
 | Gradle | `implementation(files("libs/sherpa-onnx-2.0.4.aar"))` in `app/build.gradle.kts` |
 | Model | **Supertonic 3 int8** (99M params, 31 languages incl. English + Hindi, 44.1 kHz) |
 | Source | https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2 |
-| Bundled assets | `app/src/main/assets/tts/supertonic/` (~139 MB uncompressed) |
+| Bundled assets | `app/src/main/assets/tts/supertonic/LICENSE` only (~1 KB) |
+| Download | **Settings → Local Models → Speech output · Supertonic 3** (or **Download all**); URL: `https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2` (128,774,318 bytes) |
+| Extraction | `VoiceModelStore.kt` — `commons-compress` (`org.apache.commons:commons-compress:1.27.1`) BZip2 + Tar → `filesDir/tts/supertonic/` |
 | Code | `tts/LocalTts.kt`, speaker button on assistant messages in `AgentChatScreen.kt` |
 
-### Bundled Supertonic 3 files
+### Supertonic 3 files (extracted on download)
 
 | File | Bytes | SHA-256 |
 |---|---:|---|
@@ -206,29 +215,35 @@ bundled in the APK.
 | `unicode_indexer.bin` | 262,144 | `8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30` |
 
 AAR SHA-256: `1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc`
+(sherpa-onnx 2.0.4 **static-link** AAR, single arm64 `libsherpa-onnx-jni.so`, ~40 MB AAR).
 
 ### Rebuild
 
-No native build step — just replace the AAR/model files if updating, then:
+No native build step — Gradle fetches `commons-compress`; replace the AAR or URLs in
+`VoiceModelStore.kt` if updating models, then:
 
 ```bash
 ./gradlew :app:assembleRelease
 ```
 
-The release APK currently bundles both voice stacks and the TTS model (~269 MB).
+The release APK is ~81 MB; models (~649 MB total incl. Qwen3.5 464 MB) download on demand.
 
 ### Runtime pipeline
 
-1. Speaker icon under an assistant reply starts `LocalTts.speak()` on a single worker thread.
-2. First use extracts the 7 Supertonic files from `assets/tts/supertonic/` to
-   `filesDir/tts/supertonic/` (then reuses them).
-3. Creates `OfflineTts` (sherpa-onnx) with `OfflineTtsSupertonicModelConfig` and
-   `numThreads = 2`, CPU provider. The model stays loaded for the screen lifetime.
-4. Language: Devanagari text → `hi`; otherwise `en` (Supertonic supports 31 languages;
-   `GenerationConfig.extra = {"lang": ...}`). Markdown symbols are stripped first.
-5. `generateWithConfig` produces mono float PCM → streamed through `AudioTrack`
-   (CONTENT_TYPE_SPEECH). Tap the speaker again to stop (generation token cancels playback).
-6. `LocalTts.release()` on screen dispose stops playback and frees the native model.
+1. **Settings → Local Models** shows `Download all` + individual cards for
+   Qwen3.5, Voice input English, Voice input Hindi, Speech output.
+2. Voice models are downloaded resumably (`.part` files in `filesDir/voice_downloads/`),
+   verified by size, and extracted:
+   - TinyASR packs: gzip → `filesDir/tinyasr/*.tzf`
+   - Supertonic: bzip2 tar → 7 files in `filesDir/tts/supertonic/`
+3. Speaker icon under an assistant reply starts `LocalTts.speak()` on a single worker thread;
+   if files are missing it shows a toast pointing to Local Models.
+4. Creates `OfflineTts` (sherpa-onnx) with `OfflineTtsSupertonicModelConfig` and
+   `numThreads = 2`, CPU provider. Model stays loaded for the screen lifetime.
+5. Language: Devanagari text → `hi`; otherwise `en`; markdown symbols stripped.
+6. `generateWithConfig` produces mono float PCM → streamed through `AudioTrack`
+   (CONTENT_TYPE_SPEECH). Tap speaker again to stop.
+7. `LocalTts.release()` on screen dispose stops playback and frees the native model.
 
 ### Licensing note
 
